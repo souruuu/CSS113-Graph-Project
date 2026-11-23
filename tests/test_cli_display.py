@@ -91,7 +91,10 @@ class CliTests(unittest.TestCase):
             "component_count": 1, "components": [[0, 1, 2, 3, 4]],
         }
 
-        user_inputs = iter(["1", "0", "2", "0", "3", "0", "4", "0", "5", "0"])
+        # Dijkstra consumes both source and destination before the next menu choice.
+        user_inputs = iter(
+            ["1", "0", "2", "0", "3", "0", "4", "4", "0", "5", "0", "0"]
+        )
         output = io.StringIO()
         from src.main import load_graph
 
