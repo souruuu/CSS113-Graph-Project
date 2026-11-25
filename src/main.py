@@ -68,11 +68,10 @@ def _run_algorithm(choice, graph):
 
     try:
         result = algorithm(*call_arguments)
+        print(format_result(name, arguments, result))
     except ValueError as exc:
-        print(str(exc))
+        print(f"Error: {exc}")
         return
-
-    print(format_result(name, arguments, result))
 
 
 def main(argv=None):
@@ -89,14 +88,14 @@ def main(argv=None):
     while True:
         try:
             choice = _menu()
+            if choice == 0:
+                return 0
+            if choice not in range(1, 6):
+                print("Invalid menu choice: choose a number from 0 to 5.")
+                continue
+            _run_algorithm(choice, graph)
         except EOFError:
             return 0
-        if choice == 0:
-            return 0
-        if choice not in range(1, 6):
-            print("Invalid menu choice: choose a number from 0 to 5.")
-            continue
-        _run_algorithm(choice, graph)
 
 
 if __name__ == "__main__":
