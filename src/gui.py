@@ -31,6 +31,7 @@ PATH_GLOW = ("#BDF4DF", "#5EE2B3", "#22C58E")
 FRAME_MS, FRAMES_PER_EDGE = 8, 15
 GLOW_WIDTHS = (15, 8, 3.5)
 PULSE_FRAMES = 7
+NODE_RADIUS = 23
 UI, MONO = "Segoe UI", "Consolas"
 FIXTURES = Path(__file__).resolve().parents[1] / "test_data"
 ALGORITHMS = {"DFS": dfs, "BFS": bfs, "Dijkstra": dijkstra, "Prim": prim, "Kruskal": kruskal}
@@ -81,8 +82,8 @@ def orb_png(face_hex, halo_hex, kind="node"):
             return [c+(255-c)*light for c in halo], math.exp(-(r/7)**2)
         if kind == "halo":
             return halo, .68*math.exp(-((r-28)/4)**2)
-        if r > 23:
-            return halo, .53*math.exp(-((r-23)/6)**2)
+        if r > NODE_RADIUS:
+            return halo, .53*math.exp(-((r-NODE_RADIUS)/6)**2)
         crescent = math.exp(-((r-20.5)/1.2)**2) * max(0, -(x+y)/30)
         sheen = min(1, crescent + .32*math.exp(-((x+6)**2+(y+10)**2)/160))
         return [c+(255-c)*sheen for c in face], .98
@@ -722,15 +723,13 @@ class GraphWindow:
 
     def _selection_changed(self):
         name = self.algorithm.get()
-        has_start = name in ("DFS", "BFS", "Dijkstra")
+        has_start = name != "Kruskal"
         self.start_entry.configure(state="normal" if has_start else "disabled")
         self.end_entry.configure(state="normal" if name == "Dijkstra" else "disabled")
         for key, button in self.radios.items():
             button.primary = key == name
             button.paint()
-        if name == "Prim":
-            hint = "Starts at vertex 0 automatically."
-        elif name == "Kruskal":
+        if name == "Kruskal":
             hint = "Uses the whole graph. No vertices required."
         elif self.graph is None:
             hint = "Load a graph to choose vertices."
@@ -772,13 +771,11 @@ class GraphWindow:
         name = self.algorithm.get()
         args = {}
         try:
-            if name in ("DFS", "BFS"):
+            if name in ("DFS", "BFS", "Prim"):
                 args["start"] = self._vertex(self.start, "Start vertex")
             elif name == "Dijkstra":
                 args["source"] = self._vertex(self.start, "Start vertex")
                 args["destination"] = self._vertex(self.end, "End vertex")
-            elif name == "Prim":
-                args["start"] = 0
             result = ALGORITHMS[name](self.graph, **args)
             text = format_result(name, args, result)
         except ValueError as exc:
@@ -844,6 +841,7 @@ class GraphWindow:
 
     def _resized(self):
         self.resize_job = None
+        self._clear_hover()
         self.redraw()
 
     def _release_timer(self):
@@ -932,11 +930,23 @@ class GraphWindow:
         ids = ", ".join(str(n) for n, _ in neighbors) or "none"
         return f"Vertex {vertex} • Degree {len(neighbors)} • Neighbors {ids}"
 
+    def _hit_target(self, x, y):
+        items = self.canvas.find_overlapping(x - 2, y - 2, x + 2, y + 2)
+        tags_by_item = [self.canvas.gettags(item) for item in items]
+        nearest = (math.inf, None)
+        for tags in tags_by_item:
+            if "node" in tags:
+                vertex = int(tags[1].removeprefix("vertex-"))
+                cx, cy = self.points[vertex]
+                nearest = min(nearest, (math.hypot(x - cx, y - cy), vertex))
+        distance, vertex = nearest
+        if distance <= NODE_RADIUS:
+            return f"vertex-{vertex}"
+        return next((tag for tags in reversed(tags_by_item) for tag in tags
+                     if tag.startswith("edge-")), None)
+
     def _inspect(self, event):
-        tags = [tag for item in reversed(self.canvas.find_overlapping(
-                    event.x-2, event.y-2, event.x+2, event.y+2))
-                for tag in self.canvas.gettags(item)]
-        target = next((t for t in tags if t.startswith(("vertex-", "edge-"))), None)
+        target = self._hit_target(event.x, event.y)
         if target is None:
             self._clear_hover()
             return

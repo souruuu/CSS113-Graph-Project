@@ -2,13 +2,12 @@
 
 import io
 import math
+import runpy
 import sys
-import tkinter as tk
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from src import gui
 from src.dijkstra import dijkstra
 from src.display import format_result
 from src.graph import build_graph, load_graph
@@ -16,13 +15,29 @@ from src.kruskal import kruskal
 from src.prim import prim
 from src.traversal import bfs, dfs
 
+try:
+    import tkinter as tk
+except ModuleNotFoundError as exc:
+    if exc.name not in ("tkinter", "_tkinter"):
+        raise
+    tk = None
+else:
+    from src import gui
+
 
 DATA = Path(__file__).resolve().parents[1] / "test_data"
 
 
 class GraphWindowTests(unittest.TestCase):
     def setUp(self):
-        self.root = tk.Tk()
+        if tk is None:
+            self.skipTest("Tkinter is unavailable")
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as exc:
+            if str(exc).startswith(("no display name", "couldn't connect to display")):
+                self.skipTest(f"Tk cannot open a desktop display: {exc}")
+            raise
         self.root.withdraw()
         self.stdout = io.StringIO()
         self.enterContext(patch("sys.stdout", self.stdout))
@@ -94,7 +109,7 @@ class GraphWindowTests(unittest.TestCase):
         for name in ("Dijkstra", "Prim", "Kruskal", "DFS", "BFS"):
             with self.subTest(name=name):
                 app.radios[name].invoke()
-                self.assertEqual(app.start_entry["state"] == "normal", name in ("DFS", "BFS", "Dijkstra"))
+                self.assertEqual(app.start_entry["state"] == "normal", name != "Kruskal")
                 self.assertEqual(app.end_entry["state"] == "normal", name == "Dijkstra")
                 self.assertEqual([key for key, b in app.radios.items() if b.primary], [name])
 
@@ -105,7 +120,7 @@ class GraphWindowTests(unittest.TestCase):
             ("DFS", {"start": 1}, dfs(graph, 1)),
             ("BFS", {"start": 1}, bfs(graph, 1)),
             ("Dijkstra", {"source": 1, "destination": 4}, dijkstra(graph, 1, 4)),
-            ("Prim", {"start": 0}, prim(graph, 0)),
+            ("Prim", {"start": 1}, prim(graph, 1)),
             ("Kruskal", {}, kruskal(graph)),
         ]
         for name, args, result in cases:
@@ -141,6 +156,62 @@ class GraphWindowTests(unittest.TestCase):
                 for number, vertex in enumerate(order, 1):
                     badge, = badges.intersection(app.canvas.find_withtag(f"vertex-{vertex}"))
                     self.assertEqual(app.canvas.itemcget(badge, "text"), f"#{number}")
+
+    def test_prim_uses_selected_start_and_marks_it_on_the_canvas(self):
+        app = self.window("sample.txt")
+        cases = (
+            ("sample.txt", 0, "mst", 8, {(0, 1), (1, 2), (2, 4), (3, 4)}),
+            ("sample.txt", 2, "mst", 8, {(0, 1), (1, 2), (2, 4), (3, 4)}),
+            ("disconnected.txt", 4, "msf", 6, {(0, 1), (1, 2), (3, 4)}),
+        )
+        for filename, start, status, weight, edges in cases:
+            with self.subTest(filename=filename, start=start):
+                app.load_file(DATA / filename)
+                app.radios["Prim"].invoke()
+                self.assertIn(f"0 to {app.graph.n - 1}", app.hint.get())
+                app.start_entry.delete(0, "end")
+                app.start_entry.insert(0, str(start))
+                prim_spy = Mock(wraps=prim)
+                with patch.dict(gui.ALGORITHMS, {"Prim": prim_spy}):
+                    app.run_button.invoke()
+                prim_spy.assert_called_once_with(app.graph, start=start)
+                self.assertFalse(app.error.get())
+                output = app.output.get("1.0", "end-1c")
+                self.assertIn(f"Arguments: start={start}", output)
+                self.assertIn(f"Status: {status}", output)
+                self.assertIn(f"Total weight: {weight}", output)
+                marker, = app.canvas.find_withtag("role")
+                self.assertEqual(app.canvas.itemcget(marker, "text"), "Start")
+                self.assertIn(f"vertex-{start}", app.canvas.gettags(marker))
+                x1, y1, x2, y2 = app.canvas.coords("ripple")
+                x, y = app.points[start]
+                self.assertAlmostEqual((x1 + x2) / 2, x)
+                self.assertAlmostEqual((y1 + y2) / 2, y)
+                app.finish_animation()
+                highlighted = {tag for item in app.canvas.find_withtag("highlight")
+                               for tag in app.canvas.gettags(item) if tag.startswith("edge-")}
+                self.assertEqual(highlighted, {f"edge-{u}-{v}" for u, v in edges})
+
+    def test_prim_rejects_invalid_start_and_recovers_on_next_run(self):
+        app = self.window("sample.txt")
+        app.radios["Prim"].invoke()
+        for value, message in (("abc", "Start vertex must be an integer."),
+                               ("-1", "Start vertex must be between 0 and 4."),
+                               ("5", "Start vertex must be between 0 and 4.")):
+            with self.subTest(value=value):
+                app.start.set(value)
+                prim_spy = Mock(wraps=prim)
+                with patch.dict(gui.ALGORITHMS, {"Prim": prim_spy}):
+                    app.run_button.invoke()
+                prim_spy.assert_not_called()
+                self.assertEqual(app.error.get(), message)
+                self.assertFalse(app.output.get("1.0", "end-1c"))
+                self.assertFalse(app.canvas.find_withtag("highlight"))
+                app.start.set("2")
+                app.run_button.invoke()
+                self.assertFalse(app.error.get())
+                self.assertIn("Arguments: start=2", app.output.get("1.0", "end-1c"))
+                self.assertTrue(app.canvas.find_withtag("highlight"))
 
     def test_forest_and_unreachable_results(self):
         app = self.window("disconnected.txt")
@@ -244,6 +315,46 @@ class GraphWindowTests(unittest.TestCase):
         app._clear_hover()
         self.assertFalse(tip.winfo_exists())
         self.assertFalse(app.canvas.find_withtag("hover"))
+
+    def test_hover_selects_nearest_vertex_in_overlapping_graph_after_resize(self):
+        graph = build_graph(12, [(v, v + 1, 1) for v in range(11)])
+        with patch.object(gui, "load_graph", return_value=graph):
+            app = self.window("path.txt")
+        app.reset_highlight()
+        self.root.geometry("860x580")
+        self.root.deiconify()
+        self.root.update()
+        self.assertEqual((self.root.winfo_width(), self.root.winfo_height()), (860, 580))
+        small_points = list(app.points)
+        x, y = map(round, small_points[1])
+        node_2 = app.canvas.find_withtag("node")[2]
+        self.assertIn(node_2, app.canvas.find_overlapping(x - 2, y - 2, x + 2, y + 2))
+        for geometry in ("860x580", "1060x740"):
+            with self.subTest(geometry=geometry):
+                self.root.geometry(geometry)
+                self.root.update()
+                if geometry != "860x580":
+                    self.assertNotEqual(app.points, small_points)
+                    self.assertIsNone(app.popup)
+                x, y = map(round, app.points[0])
+                app.canvas.event_generate("<Motion>", x=x - 30, y=y - 30)
+                self.assertIsNone(app.popup)
+                self.assertFalse(app.canvas.find_withtag("hover"))
+                for vertex in (1, 2):
+                    x, y = map(round, app.points[vertex])
+                    app.canvas.event_generate("<Motion>", x=x, y=y)
+                    self.assertEqual(app.tip_text["text"],
+                                     f"Vertex {vertex} · UNVISITED\nDegree  2\n"
+                                     f"Neighbors  {vertex - 1}, {vertex + 1}")
+                    self.assertEqual(app.status.get(),
+                                     f"Vertex {vertex} • Degree 2 • Neighbors {vertex - 1}, {vertex + 1}")
+        self.root.geometry("1200x900")
+        self.root.update()
+        item = next(item for item in app.canvas.find_withtag("edge-1-2")
+                    if "weight" in app.canvas.gettags(item))
+        x, y = map(round, app.canvas.coords(item))
+        app.canvas.event_generate("<Motion>", x=x, y=y)
+        self.assertEqual(app.tip_text["text"], "Edge (1 — 2) · Weight: 1\nInactive")
 
     def test_hover_distance_edge_weight_and_control_hint(self):
         app = self.window("sample.txt")
@@ -445,6 +556,31 @@ class GraphWindowTests(unittest.TestCase):
                 if n == 1:
                     self.assertEqual(points, [(320, 200)])
                 self.assertNotEqual(points, gui.node_positions(n, 720, 480))
+
+
+class GuiEnvironmentTests(unittest.TestCase):
+    def test_missing_tkinter_skips_widget_tests(self):
+        with patch.dict(sys.modules, {"tkinter": None}):
+            widget_tests = runpy.run_path(__file__)["GraphWindowTests"]
+        result = widget_tests("test_startup_uses_sample_and_valid_vertex_defaults").run()
+        self.assertTrue(result.wasSuccessful())
+        self.assertEqual(len(result.skipped), 1)
+        self.assertIn("Tkinter", result.skipped[0][1])
+
+    def test_display_init_errors_skip_but_unrelated_tcl_errors_surface(self):
+        if tk is None:
+            self.skipTest("Tkinter is unavailable for the display error check")
+        for message in ("no display name and no $DISPLAY environment variable",
+                        'couldn\'t connect to display ":99"'):
+            with self.subTest(message=message), patch.object(tk, "Tk", side_effect=tk.TclError(message)):
+                result = GraphWindowTests("test_startup_uses_sample_and_valid_vertex_defaults").run()
+                self.assertTrue(result.wasSuccessful())
+                self.assertEqual(len(result.skipped), 1)
+                self.assertIn("display", result.skipped[0][1].lower())
+        with patch.object(tk, "Tk", side_effect=tk.TclError("unexpected Tk application error")):
+            result = GraphWindowTests("test_startup_uses_sample_and_valid_vertex_defaults").run()
+        self.assertEqual(len(result.errors), 1)
+        self.assertIn("unexpected Tk application error", result.errors[0][1])
 
 
 if __name__ == "__main__":
