@@ -25,10 +25,11 @@ BG, PAPER, BORDER = "#EEF4FB", "#FFFFFF", "#CBD5E1"
 SURFACE, ICE, MINT = "#F8FAFC", "#DCEBFA", "#E0F5F0"
 INK, MUTED, OUTLINE = "#0F172A", "#64748B", "#334155"
 ACCENT, BLUE, START, END = "#0284C7", "#0EA5E9", "#10B981", "#F43F5E"
-SKY_GLOW = ("#BAE6FD", "#38BDF8", "#0284C7", PAPER)
-PATH_GLOW = ("#A7F3D0", "#34D399", "#059669", PAPER)
+SIDEBAR, GLASS = "#E6F1FB", "#F9FCFF"
+SKY_GLOW = ("#C7E9FB", "#67C7F9", "#29A8F5")
+PATH_GLOW = ("#BDF4DF", "#5EE2B3", "#22C58E")
 FRAME_MS, FRAMES_PER_EDGE = 8, 15
-GLOW_WIDTHS = (16, 9, 3.5, 1.5)
+GLOW_WIDTHS = (15, 8, 3.5)
 PULSE_FRAMES = 7
 UI, MONO = "Segoe UI", "Consolas"
 FIXTURES = Path(__file__).resolve().parents[1] / "test_data"
@@ -66,45 +67,56 @@ def rgba_png(width, height, rows):
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", pixels) + chunk(b"IEND", b"")
 
 
-@lru_cache(maxsize=10)
-def orb_png(color, kind):
-    size = 28 if kind == "comet" else 96
-    rgb = bytes.fromhex(color[1:])
+@lru_cache(maxsize=8)
+def orb_png(face_hex, halo_hex, kind="node"):
+    """Box-filter four premultiplied RGBA samples per output pixel."""
+    size = 28 if kind == "comet" else 74
+    face = bytes.fromhex(face_hex[1:])
+    halo = bytes.fromhex(halo_hex[1:])
+
+    def sample(x, y):
+        r = math.hypot(x, y)
+        if kind == "comet":
+            light = math.exp(-(r/4)**2)
+            return [c+(255-c)*light for c in halo], math.exp(-(r/7)**2)
+        if kind == "halo":
+            return halo, .68*math.exp(-((r-28)/4)**2)
+        if r > 23:
+            return halo, .53*math.exp(-((r-23)/6)**2)
+        crescent = math.exp(-((r-20.5)/1.2)**2) * max(0, -(x+y)/30)
+        sheen = min(1, crescent + .32*math.exp(-((x+6)**2+(y+10)**2)/160))
+        return [c+(255-c)*sheen for c in face], .98
+
     rows = []
     for y in range(size):
         row = bytearray()
         for x in range(size):
-            dx, dy = x+.5-size/2, y+.5-size/2
-            r = math.hypot(dx, dy)
-            if kind == "comet":
-                alpha = math.exp(-(r/7)**2)
-                light = math.exp(-(r/3.5)**2)
-            elif kind == "halo":
-                alpha = .7 * math.exp(-((r-31)/5)**2)
-                light = .25
-            else:
-                coverage = max(0, min(1, 26.5-r))
-                alpha = .38 * math.exp(-(max(0, r-26)/8)**2)
-                alpha += (.97-alpha)*coverage
-                light = coverage*(.23 + .45*math.exp(-((dx+9)**2+(dy+12)**2)/140)
-                                  + .22*math.exp(-((r-24)/1.3)**2))
-            rim = 0
-            if kind == "orb" and color == "#E8F0F8":
-                rim = 34 * math.exp(-((r-25)/1.2)**2)
-            row.extend(round(max(0, c+(255-c)*light-rim)) for c in rgb)
-            row.append(round(255*alpha))
+            sums = [0., 0., 0.]
+            opacity = 0.
+            for dy in (.25, .75):
+                for dx in (.25, .75):
+                    rgb, alpha = sample(x+dx-size/2, y+dy-size/2)
+                    opacity += alpha
+                    for channel in range(3):
+                        sums[channel] += rgb[channel]*alpha
+            row.extend(round(c/opacity) if opacity else 0 for c in sums)
+            row.append(round(255*opacity/4))
         rows.append(row)
     return rgba_png(size, size, rows)
 
 
+def spring(t):
+    return 1.0 if t >= 1 else 1.0 - math.exp(-8.5*t)*math.cos(13.5*t)
+
+
 @lru_cache(maxsize=24)
-def blue_pill_png(width, height, pressed):
+def blue_pill_png(width, height, pressed, selector):
     radius = height/2-3
     rows = []
     for y in range(height):
         t = y / height
         color = bytes(round((a+(b-a)*t)*(.82 if pressed else 1))
-                      for a, b in zip((14,165,233), (37,99,235)))
+                      for a, b in zip((29,155,240) if selector else (14,165,233), (2,132,199)))
         row = bytearray()
         for x in range(width):
             dx = max(height/2-x-.5, x+.5-width+height/2, 0)
@@ -119,39 +131,73 @@ def blue_pill_png(width, height, pressed):
     return rgba_png(width, height, rows)
 
 
-def card_png(width, height):
-    # Only the corners vary in both axes. Stretch identical center pixels/rows.
-    pad, radius = 10, 24
+@lru_cache(maxsize=8)
+def card_template(radius):
+    """Rasterize a refracting rim and three offset shadows around a glass face."""
+    pad = 10
+    edge = pad+radius+6
+    width = height = edge*2+17
+    layers = ((6, 5, (229,239,249)), (4, 4, (220,233,246)), (2, 3, (210,226,242)))
+
     def pixel(x, y):
+        dx = max(pad+radius-x, x-(width-pad-radius), 0)
         def distance(py):
-            dx = max(pad+radius-x, x-(width-pad-radius), 0)
             dy = max(pad+radius-py, py-(height-pad-radius), 0)
             return math.hypot(dx, dy)-radius
         d = distance(y)
-        shadow = .20 * math.exp(-(max(0, distance(y-3))/5)**2)
-        rim = math.exp(-((d+0.6)/.9)**2) * (1-y/height)
-        face = (.91+.09*rim) * max(0, min(1, .5-d))
-        alpha = face + (1-face)*shadow
+        rgb = [0., 0., 0.]
+        alpha = 0.
+        for drop, spread, color in layers:
+            a = .46 * math.exp(-(max(0, distance(y-drop))/spread)**2)
+            alpha = a+(1-a)*alpha
+            rgb = [c*a+v*(1-a) for c,v in zip(color,rgb)]
+        coverage = max(0, min(1, .5-d))
+        rim = math.exp(-((d+.65)/.9)**2)
+        shade = (x/width + y/height)/2
+        gloss = .6*max(0, 1-2*y/height)**2
+        face = .93*coverage
+        for i, (base, blue) in enumerate(zip((249,252,255), (184,220,250))):
+            tint = base+(255-base)*gloss
+            refracted = tint*(1-rim) + (255+(blue-255)*shade)*rim
+            rgb[i] = refracted*face + (1-face)*rgb[i]
+        alpha = face+(1-face)*alpha
         if alpha < .002:
             return bytes(4)
-        return bytes([round((255*face+c*shadow*(1-face))/alpha) for c in (86,119,143)]
-                     + [round(255*alpha)])
-    edge = min(38, width//2)
+        return bytes([round(c/alpha) for c in rgb]+[round(255*alpha)])
+
     rows = []
     for y in range(height):
-        if 38 < y < height-38:
-            rows.append(rows[38])
-            continue
         left = b"".join(pixel(x+.5, y+.5) for x in range(edge))
-        rows.append(left + pixel(width/2, y+.5)*(width-2*edge) +
-                    b"".join(left[i:i+4] for i in range(len(left)-4, -1, -4)))
+        right = b"".join(pixel(x+.5, y+.5) for x in range(width-edge,width))
+        rows.append(left + pixel(width/2, y+.5)*(width-2*edge) + right)
+    return rows
+
+
+@lru_cache(maxsize=8)
+def card_png(width, height, radius=24):
+    # Preserve the rasterized corners at native resolution on resize.
+    template = card_template(radius)
+    edge = radius + 16
+    side = min(edge, width//2)
+    top = min(edge, height//2)
+    strips = [row[:4*side] + row[4*edge:4*edge+4]*(width-2*side) + row[-4*side:]
+              for row in template]
+    rows = []
+    for y in range(height):
+        if y < top:
+            source = y
+        elif y >= height-top:
+            source = len(strips)-(height-y)
+        else:
+            source = edge + 16*(y-top)//max(1, height-2*top)
+        rows.append(strips[source])
     return rgba_png(width, height, rows)
 
 
 def ambient_image(master):
     """Sample a low-contrast light field once; resize the image only on layout."""
-    w, h = 192, 144
-    colors = ((203, 229, 250), (234, 244, 253), (213, 244, 238))
+    w, h = 96, 64
+    colors = ((205, 229, 250), (234, 244, 253), (214, 243, 238))
     pixels = bytearray()
     for row in range(h):
         y = row / (h-1)
@@ -181,7 +227,7 @@ def rounded_rect(canvas, box, radius, **options):
 
 
 def label(parent, text="", *, font=(UI, 10), color=INK, **options):
-    return tk.Label(parent, text=text, font=font, fg=color, bg=PAPER,
+    return tk.Label(parent, text=text, font=font, fg=color, bg=parent["bg"],
                     anchor="w", padx=0, pady=0, **options)
 
 
@@ -205,9 +251,11 @@ class Pill(tk.Canvas):
         self.enabled = True
         self.hover = False
         self.slider = None
+        self.rebound_job = None
+        self.depth = 0.0
         self.hover_job = None
         self.tint = 0.0
-        self.bind("<Destroy>", lambda event: self.stop_hover())
+        self.bind("<Destroy>", lambda event: self.stop_motion())
         self.bind("<Configure>", self.paint)
         self.bind("<FocusIn>", self.paint)
         self.bind("<FocusOut>", self.paint)
@@ -222,6 +270,8 @@ class Pill(tk.Canvas):
     def _press(self, event):
         if self.enabled:
             self.focus_set()
+            self.stop_rebound()
+            self.depth = 1.5
             self.pressed = True
             self.paint()
         return "break"
@@ -232,6 +282,8 @@ class Pill(tk.Canvas):
         self.paint()
         if armed and 0 <= event.x < self.winfo_width() and 0 <= event.y < self.winfo_height():
             self.invoke()
+        if armed:
+            self.rebound()
         return "break"
 
     def _click(self, event):
@@ -268,6 +320,26 @@ class Pill(tk.Canvas):
             self.after_cancel(self.hover_job)
             self.hover_job = None
 
+    def stop_rebound(self):
+        if self.rebound_job is not None:
+            self.after_cancel(self.rebound_job)
+            self.rebound_job = None
+        self.depth = 0
+
+    def stop_motion(self):
+        self.stop_hover()
+        self.stop_rebound()
+        self.tint = float(self.hover)
+
+    def rebound(self):
+        began = time.perf_counter()
+        def tick():
+            t = (time.perf_counter()-began)/.22
+            self.depth = 1.5*(1-spring(t))
+            self.paint()
+            self.rebound_job = self.after(FRAME_MS, tick) if t < 1 else None
+        tick()
+
     def paint(self, event=None):
         self.delete("all")
         w = max(self.winfo_width(), 2)
@@ -275,7 +347,7 @@ class Pill(tk.Canvas):
         if w < 8 or h < 8:
             return
         active = self.primary and self.slider is None
-        fill = ACCENT if active else SURFACE
+        fill = ACCENT if active else PAPER
         hover_color = "#0989CF" if active else "#DDECFA"
         if self.tint and self.enabled:
             channels = []
@@ -288,23 +360,24 @@ class Pill(tk.Canvas):
             fill = SURFACE
         focused = self.focus_get() is self
         inset = 2
-        capsule(self, (1, 3, w-1, h), "#BAE6FD" if active else "#E2E8F0", BORDER)
+        capsule(self, (1, 3, w-1, h), "#BAE6FD" if active else "#D5E4F1")
         if active and self.enabled:
             capsule(self, (0, 0, w, h), "#D9F3FF")
             capsule(self, (1, 1, w-1, h-1), "#A5DFFA")
             inset = 3
-        shift = 1 if self.pressed else 0
+        shift = self.depth
         if self.pressed:
             fill = "#075985" if self.primary else "#CBE5F8"
-        rim = INK if focused else (BLUE if self.hover and self.enabled else BORDER)
-        capsule(self, (inset, inset+shift, w-inset, h-inset), fill, rim)
+        rim = ACCENT if focused else (PAPER if self.hover and self.enabled else "")
+        capsule(self, (inset+shift, inset+shift, w-inset-shift, h-inset), fill, rim)
         if (active and self.enabled) or self.slider is not None:
-            key = (w, h, self.pressed)
+            shrink = 3 if self.pressed else 0
+            key = (w-shrink, h-shrink, self.pressed, self.title in ALGORITHMS)
             if getattr(self, "_gradient_key", None) != key:
                 self.gradient = tk.PhotoImage(master=self, data=blue_pill_png(*key))
                 self._gradient_key = key
             dx, dy = self.slider or (0, 0)
-            self.create_image(dx, dy+shift, anchor="nw", image=self.gradient)
+            self.create_image(dx+shrink/2, dy+shift, anchor="nw", image=self.gradient)
             active = abs(dx) < w/2 and abs(dy) < h/2
         text = (PAPER if active else INK) if self.enabled else MUTED
         self.font.configure(weight="bold" if self.primary else "normal")
@@ -359,11 +432,15 @@ class GraphWindow:
         self.panels = []
         self.cards = []
         self.layout_job = None
-        self.orbs = {name: tk.PhotoImage(master=root, data=orb_png(color, kind))
-                     for name, color, kind in (("Start", START, "orb"), ("End", END, "orb"),
-                                               ("Visited", BLUE, "orb"), ("Unvisited", "#E8F0F8", "orb"),
-                                               ("halo", BLUE, "halo"), ("comet", BLUE, "comet"),
-                                               ("path_comet", START, "comet"))}
+        self.buttons = []
+        self.orbs = {name: tk.PhotoImage(master=root, data=orb_png(face, halo, kind))
+                     for name, face, halo, kind in (
+                         ("Unvisited", "#DCE8F5", "#B9D2E7", "node"),
+                         ("Start", "#B9F0D8", "#34D399", "node"),
+                         ("End", "#FBC7CE", "#FB7185", "node"),
+                         ("Visited", "#C9E4FA", "#38BDF8", "node"),
+                         ("halo", PAPER, BLUE, "halo"), ("comet", PAPER, "#67D9FA", "comet"))}
+        self.tip_image = tk.PhotoImage(master=root, data=card_png(220, 58, 14))
         self.banner = tk.Label(page, textvariable=self.error, bg="#FEF2F2", fg="#991B1B",
                                highlightbackground="#FCA5A5", highlightthickness=1,
                                font=(UI, 10), anchor="w", justify="left", wraplength=700,
@@ -373,8 +450,8 @@ class GraphWindow:
         self._workspace(page)
         page.bind("<Configure>", self._queue_layout)
         self._selection_changed()
-        root.bind("<Return>", self._return_key)
-        root.bind("<Escape>", lambda event: self.finish_animation())
+        self.return_binding = root.bind("<Return>", self._return_key, add=True)
+        self.escape_binding = root.bind("<Escape>", lambda event: self.finish_animation(), add=True)
         page.bind("<Destroy>", self._destroy)
         if path is None and (FIXTURES / "sample.txt").is_file():
             path = FIXTURES / "sample.txt"
@@ -389,7 +466,7 @@ class GraphWindow:
         self.layout_job = self.root.after_idle(self._layout)
 
     def _panel(self):
-        inner = tk.Frame(self.backdrop, bg=PAPER, bd=0)
+        inner = tk.Frame(self.backdrop, bg=GLASS, bd=0)
         self.cards.append((self.backdrop.create_image(0, 0, anchor="nw"), None))
         self.panels.append(self.backdrop.create_window(0, 0, anchor="nw", window=inner))
         return inner
@@ -413,9 +490,12 @@ class GraphWindow:
             page.itemconfigure(self.banner_id, width=w-2*margin)
             page.coords(self.banner_id, margin, margin)
             top += self.banner.winfo_reqheight() + 8
-        left = margin + max(295, self.sidebar_width) + gap
+        left = max(285, self.sidebar_width) + gap
+        page.coords(self.sidebar_id, 0, top-margin)
+        page.itemconfigure(self.sidebar_id, width=left-gap, height=h-top+margin)
+        page.coords(self.seam, left-gap, 0, left-gap, h)
         split = top + round((h-margin-top-gap)*0.66)
-        boxes = [(margin, top, left-gap, h-margin), (left, top, w-margin, split),
+        boxes = [(left, top, w-margin, split),
                  (left, split+gap, w-margin, h-margin)]
         for i, (window, (x, y, r, b)) in enumerate(zip(self.panels, boxes)):
             item, image = self.cards[i]
@@ -430,12 +510,14 @@ class GraphWindow:
         page.tag_lower(self.background_id)
 
     def _sidebar(self, page):
-        side = self._panel()
-        viewport = tk.Canvas(side, bg=PAPER, width=1, highlightthickness=0)
+        side = tk.Frame(page, bg=SIDEBAR, padx=10, pady=16)
+        self.sidebar_id = page.create_window(0, 0, anchor="nw", window=side)
+        self.seam = page.create_line(0, 0, 0, 1, fill=PAPER)
+        viewport = tk.Canvas(side, bg=SIDEBAR, width=1, highlightthickness=0)
         viewport.pack(side="left", fill="both", expand=True)
         scroll = ttk.Scrollbar(side, command=viewport.yview)
         viewport.configure(yscrollcommand=scroll.set, yscrollincrement=16)
-        body = tk.Frame(viewport, bg=PAPER, padx=5, pady=4)
+        body = tk.Frame(viewport, bg=SIDEBAR, padx=5, pady=4)
         content = viewport.create_window(0, 0, anchor="nw", window=body)
 
         def fit_controls(event):
@@ -452,14 +534,14 @@ class GraphWindow:
         body.bind("<Configure>", fit_controls)
         body.columnconfigure(0, weight=1)
         label(body, "1. Graph Source", font=(UI, 10, "bold")).grid(sticky="w", pady=(9, 3))
-        source_row = tk.Frame(body, bg=PAPER)
-        source_row.grid(sticky="ew")
-        source_row.columnconfigure(0, weight=1)
-        self.filename = tk.Canvas(source_row, bg=PAPER, width=70, height=32, highlightthickness=0)
-        self.filename.grid(row=0, column=0, sticky="ew", padx=(0, 4))
+        self.filename = tk.Canvas(body, bg=SIDEBAR, width=80, height=38, highlightthickness=0)
+        self.filename.grid(sticky="ew")
+        self.browse_button = self._button(self.filename, "Browse...", self.browse,
+                                          "Open a graph text file.", width=58, height=26)
+        self.browse_button.configure(bg=PAPER, width=self.browse_button.font.measure("Browse...")+14)
+        self.browse_button.place(relx=1, x=-10, rely=.5, anchor="e")
         self.filename.bind("<Configure>", self._filename)
-        self._button(source_row, "Browse...", self.browse, "Open a graph text file.", width=62).grid(row=0, column=1)
-        examples = tk.Frame(body, bg=PAPER)
+        examples = tk.Frame(body, bg=SIDEBAR)
         examples.grid(sticky="ew", pady=4)
         examples.columnconfigure((0, 1, 2), weight=1)
         fixtures = ("sample", "disconnected", "negative", "tie", "zero_weight", "single_vertex")
@@ -472,15 +554,14 @@ class GraphWindow:
                 chip.font.configure(size=9)
                 chip.configure(width=chip.font.measure(title)+16)
                 chip.grid(row=i//3, column=i%3, sticky="ew")
-        self.sidebar_width = examples.winfo_reqwidth() + 54
+        self.sidebar_width = examples.winfo_reqwidth() + 32
         self.badge = label(body, textvariable=self.summary, font=(MONO, 9), color=OUTLINE)
-        self.badge.configure(bg=MINT, fg="#047857", padx=6, pady=2)
+        self.badge.configure(bg=SIDEBAR, fg="#38766E", padx=2, pady=2)
         self.badge.grid(sticky="w")
-        ttk.Separator(body).grid(sticky="ew", pady=12)
         section = label(body, "2. Algorithm & Parameters", font=(UI, 11, "bold"), justify="left")
-        section.grid(sticky="ew", pady=(0, 4))
+        section.grid(sticky="ew", pady=(18, 4))
         section.bind("<Configure>", lambda event: section.configure(wraplength=event.width))
-        segments = tk.Frame(body, bg=PAPER)
+        segments = tk.Frame(body, bg=SIDEBAR)
         segments.grid(sticky="ew")
         segments.columnconfigure((0, 1, 2), weight=1, uniform="algorithm")
         self.radios = {}
@@ -489,7 +570,7 @@ class GraphWindow:
                                   f"Select {name}.", width=42)
             button.grid(row=i//3, column=i%3, sticky="ew", padx=1, pady=1)
             self.radios[name] = button
-        fields = tk.Frame(body, bg=PAPER)
+        fields = tk.Frame(body, bg=SIDEBAR)
         fields.grid(sticky="ew", pady=(10, 0))
         fields.columnconfigure((0, 1), weight=1, uniform="vertex")
         self.start_entry = self._input(fields, 0, "Start", self.start)
@@ -507,10 +588,11 @@ class GraphWindow:
         def scroll_controls(event):
             if event.widget == viewport or str(event.widget).startswith(str(body)):
                 viewport.yview_scroll(-1 if event.delta > 0 else 1, "units")
-        self.root.bind("<MouseWheel>", scroll_controls, add=True)
+        self.wheel_binding = self.root.bind("<MouseWheel>", scroll_controls, add=True)
 
     def _button(self, parent, title, command, hint, **options):
         button = Pill(parent, title, command, **options)
+        self.buttons.append(button)
         self._hint_bindings(button, hint)
         return button
 
@@ -520,16 +602,16 @@ class GraphWindow:
 
     def _input(self, fields, col, title, variable):
         label(fields, title).grid(row=0, column=col, sticky="w")
-        shell = tk.Canvas(fields, bg=PAPER, width=60, height=34, highlightthickness=0)
+        shell = tk.Canvas(fields, bg=SIDEBAR, width=60, height=34, highlightthickness=0)
         shell.grid(row=1, column=col, sticky="ew", padx=(0, 5))
-        entry = tk.Entry(shell, textvariable=variable, relief="flat", bd=0, bg=SURFACE,
+        entry = tk.Entry(shell, textvariable=variable, relief="flat", bd=0, bg=PAPER,
                          disabledbackground=SURFACE, disabledforeground=MUTED,
                          font=(MONO, 10), cursor="hand2", highlightthickness=0)
         entry.place(relx=0.12, rely=0.5, relwidth=0.76, anchor="w")
         def paint(event=None):
             shell.delete("all")
-            rim = ACCENT if self.root.focus_get() is entry else BORDER
-            capsule(shell, (1, 1, max(3, shell.winfo_width()-1), 33), SURFACE, rim)
+            rim = ACCENT if self.root.focus_get() is entry else ""
+            capsule(shell, (1, 1, max(3, shell.winfo_width()-1), 33), PAPER, rim)
         for event in ("<Configure>", "<FocusIn>", "<FocusOut>"):
             (shell if event == "<Configure>" else entry).bind(event, paint)
         self._hint_bindings(entry, f"Enter the {title.lower()} ID.")
@@ -537,33 +619,33 @@ class GraphWindow:
 
     def _workspace(self, page):
         view = self._panel()
-        header = tk.Frame(view, bg=PAPER)
+        header = tk.Frame(view, bg=GLASS)
         header.pack(fill="x", padx=14, pady=9)
         label(header, "Graph", font=(UI, 13, "bold")).pack(side="left")
-        legend = tk.Frame(header, bg=PAPER)
+        legend = tk.Frame(header, bg=GLASS)
         legend.pack(side="right")
         for caption, color in (("Start", START), ("End", END), ("Active", BLUE)):
             label(legend, "●", color=color).pack(side="left", padx=(8, 3))
             label(legend, caption, font=(UI, 9), color=MUTED).pack(side="left")
-        self.canvas = tk.Canvas(view, bg=PAPER, highlightthickness=0, width=320, height=160)
+        self.canvas = tk.Canvas(view, bg=GLASS, highlightthickness=0, width=320, height=160)
         self.canvas.pack(fill="both", expand=True)
         self.canvas.bind("<Configure>", self._resize)
         self.canvas.bind("<Leave>", lambda event: self._clear_hover())
         for event in ("<Motion>", "<Button-1>"):
             self.canvas.bind(event, self._inspect)
-        footer = tk.Canvas(view, bg=PAPER, height=30, highlightthickness=0)
+        footer = tk.Canvas(view, bg=GLASS, height=30, highlightthickness=0)
         footer.pack(fill="x")
         details = footer.create_text(12, 15, anchor="w", fill=MUTED, font=(MONO, 9))
         footer.bind("<Configure>", lambda e: footer.coords(details, e.width/2, 15))
         footer.itemconfigure(details, anchor="center")
         self.status.trace_add("write", lambda *_: footer.itemconfigure(details, text=self.status.get()))
         panel = self._panel()
-        top = tk.Frame(panel, bg=PAPER)
+        top = tk.Frame(panel, bg=GLASS)
         top.pack(fill="x", padx=14, pady=7)
         label(top, "Output", font=(UI, 13, "bold")).pack(side="left")
         self.copy_button = self._button(top, "Copy Output", self.copy_output, "Copy the formatted result.", width=108)
         self.copy_button.pack(side="right")
-        self.output = tk.Text(panel, bg=PAPER, fg=INK, font=(MONO, 10), height=6, width=1,
+        self.output = tk.Text(panel, bg=GLASS, fg=INK, font=(MONO, 10), height=6, width=1,
                               bd=0, highlightthickness=0, wrap="word", padx=14, pady=8, relief="flat", state="disabled")
         self.output.pack(fill="both", expand=True)
 
@@ -584,8 +666,8 @@ class GraphWindow:
         began = time.perf_counter()
 
         def slide():
-            t = min(1, (time.perf_counter() - began) / .18)
-            ease = 1 - (1-t)**3
+            t = min(1, (time.perf_counter() - began) / .22)
+            ease = spring(t)
             x = start[0] + (target.winfo_x()-start[0])*ease
             y = start[1] + (target.winfo_y()-start[1])*ease
             self.slide_position = (x, y) if t < 1 else None
@@ -608,14 +690,18 @@ class GraphWindow:
         w = max(30, c.winfo_width())
         name = self.source.get()
         font = Font(c, family=MONO, size=9)
-        available = max(1, w-14)
-        lines = max(1, math.ceil(font.measure(name)/available))
-        height = max(32, (lines+1)*font.metrics("linespace")+8) if lines > 1 and w > 30 else 32
+        available = max(1, w-self.browse_button.winfo_reqwidth()-58)
+        lines = math.ceil(font.measure(name)/available) if w > 40 else 1
+        height = max(38, lines*font.metrics("linespace")+10)
         if int(c["height"]) != height:
             c.configure(height=height)
         c.delete("all")
-        capsule(c, (1, 2, w-1, height-2), SURFACE, BORDER)
-        c.create_text(w/2, height/2, text=name, width=available, justify="center", font=(MONO, 9), fill=INK)
+        capsule(c, (1, 3, w-1, height), "#D3E3F0")
+        capsule(c, (1, 1, w-1, height-3), PAPER)
+        y = height/2
+        c.create_polygon(12,y-8,19,y-8,24,y-3,24,y+8,12,y+8, fill=SIDEBAR, outline="#7093AE")
+        c.create_line(19,y-8,19,y-3,24,y-3, fill="#7093AE")
+        c.create_text(31, y, anchor="w", text=name, width=available, font=font, fill=INK)
 
     def load_file(self, path):
         try:
@@ -704,8 +790,8 @@ class GraphWindow:
         self._clear_hover()
         self.frame = 0
         self.distances.clear()
-        self.status.set(INSPECT_HINT)
         self.arguments, self.result = args, result
+        self.status.set(self.vertex_details(args["destination"]) if "destination" in args else INSPECT_HINT)
         path = result.get("path", [])
         edges = result.get("tree_edges", result.get("edges", zip(path, path[1:])))
         self.route = [(u, v) for u, v, *_ in edges]
@@ -718,7 +804,7 @@ class GraphWindow:
             print(text)
         self.reset_button.set_enabled(True)
         self.redraw()
-        if self.route:
+        if self.result:
             if sys.platform == "win32":
                 try:
                     self.fine_timer = ctypes.windll.winmm.timeBeginPeriod(1) == 0
@@ -767,6 +853,8 @@ class GraphWindow:
 
     def _stop_jobs(self):
         self._release_timer()
+        for button in self.buttons:
+            button.stop_motion()
         if self.slide_job is not None:
             self.root.after_cancel(self.slide_job)
             self.slide_job = self.slide_position = None
@@ -784,6 +872,9 @@ class GraphWindow:
 
     def _destroy(self, event):
         self._release_timer()
+        self.root.unbind("<MouseWheel>", self.wheel_binding)
+        self.root.unbind("<Return>", self.return_binding)
+        self.root.unbind("<Escape>", self.escape_binding)
         # Children have already gone when Tk delivers the page's Destroy event.
         for job in (self.layout_job, self.slide_job, self.animation_job, self.resize_job, self.copy_timer):
             if job is not None:
@@ -793,22 +884,34 @@ class GraphWindow:
 
     def _show_popup(self, message, event):
         if self.popup is None:
-            tip = tk.Toplevel(self.root, bg="#38BDF8", bd=0, takefocus=False)
+            tip = tk.Toplevel(self.root, bg=SIDEBAR, bd=0, takefocus=False)
             tip.withdraw()
             try:
                 tip.overrideredirect(True)
+                if sys.platform == "win32":
+                    tip.attributes("-transparentcolor", SIDEBAR)
             except tk.TclError:
                 pass
-            self.tip_text = label(tip, justify="left", wraplength=355)
-            self.tip_text.configure(padx=12, pady=8)
-            self.tip_text.pack(padx=1, pady=1)
+            self.tip_canvas = tk.Canvas(tip, bg=SIDEBAR, bd=0, highlightthickness=0)
+            self.tip_canvas.pack()
+            self.tip_card = self.tip_canvas.create_image(0, 0, image=self.tip_image, anchor="nw")
+            self.tip_text = label(self.tip_canvas, justify="left", wraplength=330)
+            self.tip_text.configure(bg=GLASS)
+            self.tip_text.place(x=24, y=17)
             self.popup = tip
-        self.tip_text.configure(text=message)
+        if self.tip_text["text"] != message:
+            self.tip_text.configure(text=message)
+            width = max(150, self.tip_text.winfo_reqwidth()+48)
+            height = max(58, self.tip_text.winfo_reqheight()+34)
+            if (width, height) != (self.tip_image.width(), self.tip_image.height()):
+                self.tip_image = tk.PhotoImage(master=self.root, data=card_png(width, height, 14))
+            self.tip_canvas.configure(width=width, height=height)
+            self.tip_canvas.itemconfigure(self.tip_card, image=self.tip_image)
         x = event.widget.winfo_rootx() + event.x + 16
         y = event.widget.winfo_rooty() + event.y + 20
         tip = self.popup
-        x = min(x, self.root.winfo_screenwidth() - self.tip_text.winfo_reqwidth() - 4)
-        y = min(y, self.root.winfo_screenheight() - self.tip_text.winfo_reqheight() - 4)
+        x = min(x, self.root.winfo_screenwidth() - self.tip_image.width())
+        y = min(y, self.root.winfo_screenheight() - self.tip_image.height())
         tip.geometry(f"+{max(0, int(x))}+{max(0, int(y))}")
         if self.root.state() != "withdrawn":
             tip.deiconify()
@@ -823,6 +926,11 @@ class GraphWindow:
         self.hover_target = None
         self.canvas.delete("hover")
         self._hide_popup()
+
+    def vertex_details(self, vertex):
+        neighbors = self.graph.adjacency[vertex]
+        ids = ", ".join(str(n) for n, _ in neighbors) or "none"
+        return f"Vertex {vertex} • Degree {len(neighbors)} • Neighbors {ids}"
 
     def _inspect(self, event):
         tags = [tag for item in reversed(self.canvas.find_overlapping(
@@ -840,8 +948,9 @@ class GraphWindow:
             neighbors = self.graph.adjacency[v]
             ids = ", ".join(str(n) for n, _ in neighbors) or "none"
             state = self._vertex_status(v)
-            title = f"Vertex {v} · {state}"
-            self.status.set(f"Vertex {v} • Degree {len(neighbors)} • Neighbors {ids}")
+            step = self.badges.get(v) if v in self.lit_nodes else None
+            title = f"Vertex {v} · VISITED #{step}" if step else f"Vertex {v} · {state.upper()}"
+            self.status.set(self.vertex_details(v))
             message = f"{title}\nDegree  {len(neighbors)}\nNeighbors  {ids}"
             if "source" in self.arguments:
                 try:
@@ -849,7 +958,7 @@ class GraphWindow:
                         answer = dijkstra(self.graph, self.arguments["source"], v)
                         self.distances[v] = answer["total_weight"]
                     distance = self.distances[v]
-                    message += f"\nShortest Distance  {distance if distance is not None else 'Unreachable'}"
+                    message += f"\nShortest Distance: {distance if distance is not None else 'Unreachable'}"
                 except ValueError as exc:
                     self._show_error(str(exc))
             self._vertex_halo(v)
@@ -893,16 +1002,28 @@ class GraphWindow:
         self._color_node(u)
         self._color_node(v)
 
+    @property
+    def duration_frames(self):
+        return len(self.route)*FRAMES_PER_EDGE + PULSE_FRAMES if self.route else FRAMES_PER_EDGE
+
     def _make_sprites(self):
         canvas = self.canvas
         self.trail = [canvas.create_line(0, 0, 0, 0, width=w, fill=c, capstyle="round", tags="wave")
                       for w, c in zip(GLOW_WIDTHS, self.glow)]
-        sprite = "path_comet" if "source" in self.arguments else "comet"
-        self.comet = canvas.create_image(0, 0, image=self.orbs[sprite], tags=("wave", "comet"))
+        self.comet = canvas.create_image(0, 0, image=self.orbs["comet"], tags=("wave", "comet"))
+        self.ripple = canvas.create_oval(0, 0, 0, 0, outline=self.glow[0], width=3, tags="ripple")
         self.pulse = canvas.create_oval(0, 0, 0, 0, outline=self.glow[1], width=2,
                                         state="hidden", tags="pulse")
 
     def _wave(self):
+        progress = min(1, self.frame / FRAMES_PER_EDGE)
+        source = self.arguments.get("source", self.arguments.get("start", self.route[0][0] if self.route else 0))
+        x, y = self.points[source]
+        radius = 22 + 23*(1-(1-progress)**2)
+        self.canvas.coords(self.ripple, x-radius, y-radius, x+radius, y+radius)
+        pale = bytes.fromhex(self.glow[0][1:])
+        tint = "#%02x%02x%02x" % tuple(round(c+(255-c)*progress) for c in pale)
+        self.canvas.itemconfigure(self.ripple, outline=tint, state="hidden" if progress == 1 else "normal")
         index, phase = divmod(self.frame, FRAMES_PER_EDGE)
         if index < len(self.route):
             u, v = self.route[index]
@@ -916,7 +1037,7 @@ class GraphWindow:
             self.canvas.coords(self.comet, hx, hy)
         else:
             self.canvas.itemconfigure("wave", state="hidden")
-        if index and phase < PULSE_FRAMES:
+        if self.route and index and phase < PULSE_FRAMES:
             x, y = self.points[self.route[index-1][1]]
             radius = 27 + 12 * phase / PULSE_FRAMES
             self.canvas.coords(self.pulse, x-radius, y-radius, x+radius, y+radius)
@@ -928,10 +1049,10 @@ class GraphWindow:
         self.animation_job = None
         previous = self.frame
         self.frame = min(int((time.perf_counter()-self.wave_start)*120),
-                         len(self.route)*FRAMES_PER_EDGE + PULSE_FRAMES)
-        for index in range(previous // FRAMES_PER_EDGE, self.frame // FRAMES_PER_EDGE):
+                         self.duration_frames)
+        for index in range(previous // FRAMES_PER_EDGE, min(len(self.route), self.frame // FRAMES_PER_EDGE)):
             self._light_edge(index)
-        if self.frame >= len(self.route) * FRAMES_PER_EDGE + PULSE_FRAMES:
+        if self.frame >= self.duration_frames:
             self.finish_animation()
             return
         self._wave()
@@ -954,8 +1075,8 @@ class GraphWindow:
                 if vertex not in self.lit_nodes:
                     self.lit_nodes.add(vertex)
                     self._color_node(vertex)
-        self.frame = len(self.route) * FRAMES_PER_EDGE + PULSE_FRAMES
-        self.canvas.delete("wave", "pulse")
+        self.frame = self.duration_frames
+        self.canvas.delete("wave", "pulse", "ripple")
 
     def redraw(self):
         canvas = self.canvas
@@ -987,7 +1108,7 @@ class GraphWindow:
                     tags += ("highlight",)
                 canvas.create_line(*self.points[u], *self.points[v], width=size,
                                    fill=color, capstyle="round", tags=tags, state="hidden")
-        moving = self.route and self.frame < len(self.route) * FRAMES_PER_EDGE + PULSE_FRAMES
+        moving = self.result and self.frame < self.duration_frames
         if moving:
             self._make_sprites()
         for (u, v), weight in self.edge_weights.items():
@@ -995,15 +1116,16 @@ class GraphWindow:
         for v, (x, y) in enumerate(self.points):
             node = f"vertex-{v}"
             circle = canvas.create_image(x, y, image=self.orbs["Unvisited"], tags=("node", node))
-            number = canvas.create_text(x, y, text=str(v), fill=INK, font=(MONO, 13, "bold"), tags=(node,))
+            number = canvas.create_text(x, y, text=str(v), fill="#1E293B", font=(MONO, 13, "bold"), tags=(node,))
             self.node_items[v] = circle, number
+            role = self._vertex_status(v)
+            if role in ("Start", "End"):
+                caption = "Start / End" if v == self.arguments.get("source") == self.arguments.get("destination") else role
+                canvas.create_text(x, y+31, text=caption, fill=MUTED, font=(UI, 9), tags=(node, "role"))
             if v in self.badges:
-                badge = canvas.create_text(x+24, y-23, text=f"#{self.badges[v]}", fill=ACCENT,
+                canvas.create_text(x+24, y-23, text=f"#{self.badges[v]}", fill=ACCENT,
                                            font=(MONO, 8, "bold"), tags=("step", f"step-{v}", node))
-                l, t, r, b = canvas.bbox(badge)
-                backing = capsule(canvas, (l-2, t, r+2, b), PAPER, BORDER, (f"step-{v}", node))
-                canvas.tag_lower(backing, badge)
-        for i in range(self.frame // FRAMES_PER_EDGE):
+        for i in range(min(len(self.route), self.frame // FRAMES_PER_EDGE)):
             self._light_edge(i)
         if not moving:
             for component in self.result.get("components", []):
@@ -1011,8 +1133,6 @@ class GraphWindow:
         for v in self.node_items:
             self._color_node(v)
         if moving:
-            canvas.tag_raise(self.pulse)
-            canvas.tag_raise("comet")
             self._wave()
         if self.hover_target and self.hover_target.startswith("vertex-"):
             self._vertex_halo(int(self.hover_target.split("-")[1]))
@@ -1033,11 +1153,7 @@ class GraphWindow:
         left, right = left-4, right+4
         shadow = capsule(self.canvas, (left, top+2, right, bottom+2), "#E2E8F0", tags=(edge_tag,))
         self.canvas.tag_lower(shadow, item)
-        middle = (top+bottom)/2
-        pill = self.canvas.create_polygon(left+4, top, right-4, top, right, top, right, middle,
-                                          right, bottom, right-4, bottom, left+4, bottom, left, bottom,
-                                          left, middle, left, top, smooth=True, fill=PAPER, outline=BORDER,
-                                          tags=("pill", edge_tag))
+        pill = capsule(self.canvas, (left, top, right, bottom), PAPER, tags=("pill", edge_tag))
         self.canvas.tag_lower(pill, item)
 
 

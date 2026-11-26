@@ -32,6 +32,11 @@ class GraphWindowTests(unittest.TestCase):
     def tearDown(self):
         try:
             self.root.update_idletasks()
+            for widget in self.root.winfo_children():
+                if not isinstance(widget, tk.Toplevel):
+                    widget.destroy()
+            self.assertFalse(self.root.winfo_children(), "A tooltip survived closing the graph window")
+            self.assertFalse(self.root.tk.call("after", "info"), "A timer survived closing the graph window")
         finally:
             self.root.destroy()
         self.assertEqual(self.callback_errors, [])
@@ -43,6 +48,7 @@ class GraphWindowTests(unittest.TestCase):
     def test_startup_uses_sample_and_valid_vertex_defaults(self):
         app = self.window()
         self.assertEqual(app.source.get(), "sample.txt")
+        self.assertEqual(app.status.get(), "Vertex 4 • Degree 2 • Neighbors 2, 3")
         self.assertIn("Total weight: 6", app.output.get("1.0", "end"))
         self.assertIsNotNone(app.animation_job)
         self.assertEqual((app.start.get(), app.end.get()), ("0", "4"))
@@ -127,7 +133,7 @@ class GraphWindowTests(unittest.TestCase):
                     layer = app.canvas.find_withtag(f"layer-{i}")
                     self.assertEqual(len(layer), len(expected))
                     for item in layer:
-                        self.assertEqual(float(app.canvas.itemcget(item, "width")), (16, 9, 3.5, 1.5)[i])
+                        self.assertEqual(float(app.canvas.itemcget(item, "width")), (15, 8, 3.5)[i])
                         self.assertEqual(app.canvas.itemcget(item, "fill"), color)
                         self.assertEqual(app.canvas.itemcget(item, "state"), "normal")
                 badges = set(app.canvas.find_withtag("step"))
@@ -248,8 +254,8 @@ class GraphWindowTests(unittest.TestCase):
         event.widget = app.canvas
         event.x, event.y = app.points[4]
         app._inspect(event)
-        self.assertIn("Vertex 4 · End", app.tip_text["text"])
-        self.assertIn("Shortest Distance  6", app.tip_text["text"])
+        self.assertIn("Vertex 4 · VISITED #4", app.tip_text["text"])
+        self.assertIn("Shortest Distance: 6", app.tip_text["text"])
         item = next(i for i in app.canvas.find_withtag("edge-0-1")
                     if "weight" in app.canvas.gettags(i))
         event.x, event.y = app.canvas.coords(item)
@@ -310,14 +316,16 @@ class GraphWindowTests(unittest.TestCase):
         self.root.deiconify()
         self.root.update()
         self.assertEqual(app.backdrop.type(app.background_id), "image")
-        self.assertNotEqual(app.ambient.get(0, 0), app.ambient.get(180, 130))
-        self.assertEqual(len(app.panels), 3)
+        self.assertNotEqual(app.ambient.get(0, 0), app.ambient.get(95, 63))
+        self.assertEqual(len(app.panels), 2)
+        self.assertEqual((app.ambient.width(), app.ambient.height()), (96, 64))
         self.assertEqual(float(self.root.attributes("-alpha")), 1.0)
         for item, image in app.cards:
             self.assertEqual(app.backdrop.type(item), "image")
             self.assertTrue(image.transparency_get(0, 0))
             self.assertFalse(image.transparency_get(48, 48))
-        sidebar, graph, console = map(app.backdrop.coords, app.panels)
+        sidebar = app.backdrop.coords(app.sidebar_id)
+        graph, console = map(app.backdrop.coords, app.panels)
         self.assertLess(sidebar[0], graph[0])
         self.assertEqual(graph[0], console[0])
         self.assertLess(graph[1], console[1])
@@ -360,7 +368,9 @@ class GraphWindowTests(unittest.TestCase):
                 app._advance()
             self.assertEqual(canvas.find_all(), scene)
 
+        before = canvas.coords(app.ripple)
         tick()
+        self.assertGreater(canvas.coords(app.ripple)[2], before[2])
         t = 1 / gui.FRAMES_PER_EDGE
         ease = t * t * (3 - 2 * t)
         hx, hy = x + (dest_x-x)*ease, y + (dest_y-y)*ease
@@ -376,10 +386,11 @@ class GraphWindowTests(unittest.TestCase):
         self.assertGreater(canvas.coords(app.pulse)[2], pulse_before[2])
         nodes = canvas.find_withtag("node")
         self.assertEqual(canvas.type(nodes[0]), "image")
-        self.assertEqual(app.orbs["Start"].width(), 96)
+        self.assertEqual(app.orbs["Start"].width(), 74)
         app.finish_animation()
         self.assertEqual(canvas.find_withtag("node"), nodes)
         self.assertFalse(canvas.find_withtag("pulse"))
+        self.assertFalse(canvas.find_withtag("ripple"))
 
     def test_late_frame_catches_up_without_losing_edges(self):
         app = self.window()
@@ -403,6 +414,26 @@ class GraphWindowTests(unittest.TestCase):
         app.reset_highlight()
         self.assertIsNone(app.slide_job)
         self.assertTrue(all(button.slider is None for button in app.radios.values()))
+
+    def test_release_spring_overshoots_then_settles(self):
+        self.assertEqual(gui.spring(0), 0)
+        self.assertGreater(gui.spring(.2), 1)
+        self.assertEqual(gui.spring(1), 1.0)
+
+    def test_single_vertex_ripple_and_cleanup(self):
+        app = self.window("single_vertex.txt")
+        self.assertTrue(app.canvas.find_withtag("ripple"))
+        self.assertFalse(app.route)
+        app.finish_animation()
+        self.assertFalse(app.canvas.find_withtag("ripple"))
+        self.assertIsNone(app.animation_job)
+        self.assertEqual(app.canvas.itemcget("role", "text"), "Start / End")
+        app.run()
+        app.run_button.set_hover(True)
+        app.run_button.rebound()
+        app.reset_highlight()
+        self.assertFalse(self.root.tk.call("after", "info"))
+        self.assertIsNone(app.popup)
 
     def test_layout_center_circle_and_rings(self):
         for n, ring_count in ((1, 1), (2, 1), (12, 1), (13, 2), (40, 3)):
