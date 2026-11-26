@@ -4,6 +4,7 @@ import argparse
 import ctypes
 import math
 import sys
+import time
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, ttk
@@ -21,9 +22,11 @@ BG, PAPER, BORDER = "#EEF4FB", "#FFFFFF", "#CBD5E1"
 SURFACE, ICE, MINT = "#F8FAFC", "#DCEBFA", "#E0F5F0"
 INK, MUTED, OUTLINE = "#0F172A", "#64748B", "#334155"
 ACCENT, BLUE, START, END = "#0284C7", "#0EA5E9", "#10B981", "#F43F5E"
-SKY_GLOW = ("#BAE6FD", BLUE, "#F0F9FF")
-PATH_GLOW = ("#A7F3D0", START, "#ECFDF5")
-FRAME_MS, FRAMES_PER_EDGE = 30, 10
+SKY_GLOW = ("#7DD3FC", BLUE, PAPER)
+PATH_GLOW = ("#6EE7B7", START, PAPER)
+FRAME_MS, FRAMES_PER_EDGE = 16, 15
+GLOW_WIDTHS = (14, 6.5, 2.2)
+PULSE_FRAMES = 7
 UI, MONO = "Segoe UI", "Consolas"
 FIXTURES = Path(__file__).resolve().parents[1] / "test_data"
 ALGORITHMS = {"DFS": dfs, "BFS": bfs, "Dijkstra": dijkstra, "Prim": prim, "Kruskal": kruskal}
@@ -35,7 +38,7 @@ def node_positions(count, width, height):
     cx, cy = width / 2, height / 2
     if count == 1:
         return [(cx, cy)]
-    radius = max(1, min(cx, cy) - 38)
+    radius = max(1, min(cx, cy) - 48)
     rings = 1
     while count > 6 * rings * (rings + 1):
         rings += 1
@@ -50,8 +53,34 @@ def node_positions(count, width, height):
     return points
 
 
-def card(parent):
-    return tk.Frame(parent, bg=PAPER, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER)
+def ambient_image(master):
+    """Sample a low-contrast light field once; resize the image only on layout."""
+    w, h = 192, 144
+    colors = ((220, 235, 250), (237, 245, 253), (216, 243, 238))
+    pixels = bytearray()
+    for row in range(h):
+        y = row / (h-1)
+        for col in range(w):
+            x = col / (w-1)
+            t = 1.4*x + 0.6*y
+            a, b = colors[:2] if t < 1 else colors[1:]
+            blend = min(t, 1) if t < 1 else t-1
+            cloud = 0.7*math.exp(-14*((x-.25)**2 + (y-.23)**2)) + 0.3*math.exp(-22*((x-.86)**2 + (y-.7)**2))
+            for low, high in zip(a, b):
+                base = low + (high-low)*blend
+                pixels.append(round(base + (255-base)*cloud))
+    return tk.PhotoImage(master=master, data=f"P6\n{w} {h}\n255\n".encode() + pixels, format="PPM")
+
+
+def rounded_rect(canvas, box, radius, **options):
+    left, top, right, bottom = box
+    points = []
+    for x, y, start in ((right-radius, top+radius, -90), (right-radius, bottom-radius, 0),
+                        (left+radius, bottom-radius, 90), (left+radius, top+radius, 180)):
+        for angle in range(start, start+91, 15):
+            a = math.radians(angle)
+            points.extend((x+radius*math.cos(a), y+radius*math.sin(a)))
+    return canvas.create_polygon(points, **options)
 
 
 def label(parent, text="", *, font=(UI, 10), color=INK, **options):
@@ -60,14 +89,10 @@ def label(parent, text="", *, font=(UI, 10), color=INK, **options):
 
 
 def capsule(canvas, box, fill, outline="", tags=()):
-    x, y, right, bottom = box
-    r = min((bottom - y) / 2, (right - x) / 2)
-    points = []
-    for cx, start in ((right-r, -90), (x+r, 90)):
-        for degrees in range(start, start+181, 15):
-            angle = math.radians(degrees)
-            points.extend((cx + r*math.cos(angle), (y+bottom)/2 + r*math.sin(angle)))
-    return canvas.create_polygon(points, fill=fill, outline=outline, tags=tags)
+    left, top, right, bottom = box
+    radius = min(bottom - top, right - left) / 2
+    return rounded_rect(canvas, box, radius, fill=fill, outline=outline, tags=tags)
+
 
 
 class Pill(tk.Canvas):
@@ -87,9 +112,26 @@ class Pill(tk.Canvas):
         self.bind("<FocusOut>", self.paint)
         self.bind("<Enter>", lambda event: self.set_hover(True))
         self.bind("<Leave>", lambda event: self.set_hover(False))
-        self.bind("<Button-1>", self._click)
+        self.pressed = False
+        self.bind("<ButtonPress-1>", self._press)
+        self.bind("<ButtonRelease-1>", self._release)
         self.bind("<space>", self._click)
         self.set_enabled(True)
+
+    def _press(self, event):
+        if self.enabled:
+            self.focus_set()
+            self.pressed = True
+            self.paint()
+        return "break"
+
+    def _release(self, event):
+        armed = self.pressed
+        self.pressed = False
+        self.paint()
+        if armed and 0 <= event.x < self.winfo_width() and 0 <= event.y < self.winfo_height():
+            self.invoke()
+        return "break"
 
     def _click(self, event):
         if self.enabled:
@@ -118,14 +160,23 @@ class Pill(tk.Canvas):
             return
         fill = ACCENT if self.primary else SURFACE
         if self.hover and self.enabled:
-            fill = "#0369A1" if self.primary else ICE
+            fill = "#0989CF" if self.primary else "#EFF9FF"
         if not self.enabled:
             fill = SURFACE
         focused = self.focus_get() is self
-        capsule(self, (1, 1, w-1, h-1), fill, INK if focused else BORDER)
+        inset = 2
+        if self.primary and self.enabled:
+            capsule(self, (0, 0, w, h), "#D9F3FF")
+            capsule(self, (1, 1, w-1, h-1), "#A5DFFA")
+            inset = 3
+        shift = 1 if self.pressed else 0
+        if self.pressed:
+            fill = "#075985" if self.primary else "#CBE5F8"
+        rim = INK if focused else (BLUE if self.hover and self.enabled else BORDER)
+        capsule(self, (inset, inset+shift, w-inset, h-inset), fill, rim)
         text = (PAPER if self.primary else INK) if self.enabled else MUTED
         self.font.configure(weight="bold" if self.primary else "normal")
-        self.create_text(w/2, h/2, text=self.title, fill=text, font=self.font)
+        self.create_text(w/2, h/2+shift, text=self.title, fill=text, font=self.font)
 
 
 class GraphWindow:
@@ -153,7 +204,7 @@ class GraphWindow:
         self.hint = tk.StringVar(root)
         self.status = tk.StringVar(root)
         self.error = tk.StringVar(root)
-        root.title("Graph studio")
+        root.title("Graph Algorithm Visualizer")
         try:
             root.attributes("-alpha", 0.97)
         except tk.TclError:
@@ -166,35 +217,71 @@ class GraphWindow:
         style.configure("TSeparator", background=BORDER)
         style.configure("Vertical.TScrollbar", background=BORDER, troughcolor=SURFACE,
                         bordercolor=PAPER, arrowcolor=MUTED, width=12)
-        page = tk.Frame(root, bg=BG, padx=16, pady=14)
+        page = self.backdrop = tk.Canvas(root, bg=BG, highlightthickness=0)
         page.pack(fill="both", expand=True)
-        page.columnconfigure(1, weight=1)
-        page.rowconfigure(1, weight=1)
+        self.ambient = ambient_image(page)
+        self.background_id = page.create_image(0, 0, anchor="nw")
+        self.panels = []
         self.banner = tk.Label(page, textvariable=self.error, bg="#FEF2F2", fg="#991B1B",
                                highlightbackground="#FCA5A5", highlightthickness=1,
                                font=(UI, 10), anchor="w", justify="left", wraplength=700,
                                padx=12, pady=6)
-        self.banner.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 8))
-        self.banner.grid_remove()
+        self.banner_id = page.create_window(0, 0, anchor="nw", window=self.banner, state="hidden")
         self._sidebar(page)
         self._workspace(page)
+        page.bind("<Configure>", self._layout)
         self._selection_changed()
         root.bind("<Return>", self._return_key)
         root.bind("<Escape>", lambda event: self.finish_animation())
         page.bind("<Destroy>", self._destroy)
+        if path is None and (FIXTURES / "sample.txt").is_file():
+            path = FIXTURES / "sample.txt"
         if path is not None:
             self.load_file(path)
 
+    def _panel(self):
+        inner = tk.Frame(self.backdrop, bg=PAPER, bd=0)
+        self.panels.append(self.backdrop.create_window(0, 0, anchor="nw", window=inner))
+        return inner
+
+    def _layout(self, event=None):
+        page = self.backdrop
+        w, h = page.winfo_width(), page.winfo_height()
+        if min(w, h) < 100:
+            return
+        zoom = (math.ceil(w/self.ambient.width()), math.ceil(h/self.ambient.height()))
+        if zoom != getattr(self, "_zoom", None):
+            self._zoom = zoom
+            self.wallpaper = self.ambient.zoom(*zoom)
+            page.itemconfigure(self.background_id, image=self.wallpaper)
+        margin, gap = 16, 14
+        top = margin
+        if self.error.get():
+            page.itemconfigure(self.banner_id, width=w-2*margin)
+            page.coords(self.banner_id, margin, margin)
+            top += self.banner.winfo_reqheight() + 8
+        left = margin + 300 + gap
+        split = top + round((h-margin-top-gap)*0.66)
+        boxes = [(margin, top, left-gap, h-margin), (left, top, w-margin, split),
+                 (left, split+gap, w-margin, h-margin)]
+        page.delete("rim")
+        for window, (x, y, r, b) in zip(self.panels, boxes):
+            for spread, drop, color in ((3, 3, "#D6E5EE"), (1, 2, "#C7D9E4"), (0, 0, BORDER)):
+                rounded_rect(page, (x-spread, y+drop, r+spread, b+drop+spread), 18+spread,
+                             fill=color, outline="", tags="rim")
+            rounded_rect(page, (x+1, y+1, r-1, b-1), 18, fill=PAPER, outline=PAPER, tags="rim")
+            page.coords(window, x+10, y+10)
+            page.itemconfigure(window, width=max(1,r-x-20), height=max(1,b-y-20))
+        page.tag_lower("rim")
+        page.tag_lower(self.background_id)
+
     def _sidebar(self, page):
-        side = card(page)
-        side.configure(width=320)
-        side.grid(row=1, column=0, sticky="ns", padx=(0, 12))
-        side.pack_propagate(False)
+        side = self._panel()
         viewport = tk.Canvas(side, bg=PAPER, width=1, highlightthickness=0)
         viewport.pack(side="left", fill="both", expand=True)
         scroll = ttk.Scrollbar(side, command=viewport.yview)
         viewport.configure(yscrollcommand=scroll.set, yscrollincrement=16)
-        body = tk.Frame(viewport, bg=PAPER, padx=16, pady=14)
+        body = tk.Frame(viewport, bg=PAPER, padx=5, pady=4)
         content = viewport.create_window(0, 0, anchor="nw", window=body)
 
         def fit_controls(event):
@@ -210,29 +297,50 @@ class GraphWindow:
         viewport.bind("<Configure>", fit_controls)
         body.bind("<Configure>", fit_controls)
         body.columnconfigure(0, weight=1)
-        label(body, "Graph studio", font=(UI, 21, "bold")).grid(sticky="w")
-        label(body, "Graph source", font=(UI, 11, "bold")).grid(sticky="w", pady=(12, 5))
-        browse = self._button(body, "Browse File...", self.browse, "Open a graph text file.")
-        browse.grid(sticky="ew")
+        heading = label(body, "Graph Algorithm Visualizer", font=(UI, 16, "bold"),
+                        wraplength=270, justify="left")
+        heading.grid(sticky="ew")
+        heading.bind("<Configure>", lambda e: heading.configure(wraplength=e.width))
+        label(body, "File Loader", font=(UI, 10, "bold")).grid(sticky="w", pady=(9, 3))
+        source_row = tk.Frame(body, bg=PAPER)
+        source_row.grid(sticky="ew")
+        source_row.columnconfigure(0, weight=1)
+        self.filename = tk.Canvas(source_row, bg=PAPER, width=70, height=32, highlightthickness=0)
+        self.filename.grid(row=0, column=0, sticky="ew", padx=(0, 4))
+        self.filename.bind("<Configure>", self._filename)
+        self._button(source_row, "Browse...", self.browse, "Open a graph text file.", width=62).grid(row=0, column=1)
         examples = tk.Frame(body, bg=PAPER)
-        examples.grid(sticky="ew", pady=(6, 0))
-        examples.columnconfigure((0, 1), weight=1, uniform="chip")
-        fixtures = [p for p in sorted(FIXTURES.glob("*.txt")) if not p.name.startswith("invalid_")]
-        for i, path in enumerate(fixtures):
-            title = path.stem.replace("_", " ").capitalize()
-            chip = self._button(examples, title, lambda p=path: self.load_file(p),
-                                f"Open {path.name}", width=64, height=28)
-            chip.grid(row=i//2, column=i%2, sticky="ew", padx=1, pady=1)
-        label(body, textvariable=self.source, color=INK, wraplength=260).grid(sticky="w", pady=(8, 2))
+        examples.grid(sticky="ew", pady=4)
+        examples.columnconfigure((0, 1, 2), weight=1)
+        fixtures = ("sample", "disconnected", "negative", "tie", "zero_weight", "single_vertex")
+        for i, stem in enumerate(fixtures):
+            path = FIXTURES / (stem + ".txt")
+            if path.is_file():
+                title = "Single" if stem == "single_vertex" else stem.replace("_", " ").capitalize()
+                chip = self._button(examples, title, lambda p=path: self.load_file(p),
+                                    f"Open {path.name}", width=36, height=27)
+                chip.font.configure(size=9)
+                chip.configure(width=chip.font.measure(title)+10)
+                chip.grid(row=i//3, column=i%3, sticky="ew")
         self.badge = label(body, textvariable=self.summary, font=(MONO, 9), color=OUTLINE)
         self.badge.configure(bg=MINT, padx=6, pady=2)
         self.badge.grid(sticky="w")
         ttk.Separator(body).grid(sticky="ew", pady=12)
+        label(body, "Select Algorithm", font=(UI, 11, "bold")).grid(sticky="w", pady=(0, 4))
+        segments = tk.Frame(body, bg=PAPER)
+        segments.grid(sticky="ew")
+        segments.columnconfigure((0, 1, 2), weight=1, uniform="algorithm")
+        self.radios = {}
+        for i, name in enumerate(ALGORITHMS):
+            button = self._button(segments, name, lambda n=name: self.select(n),
+                                  f"Select {name}.", width=42)
+            button.grid(row=i//3, column=i%3, sticky="ew", padx=1, pady=1)
+            self.radios[name] = button
         fields = tk.Frame(body, bg=PAPER)
-        fields.grid(sticky="ew")
+        fields.grid(sticky="ew", pady=(10, 0))
         fields.columnconfigure((0, 1), weight=1, uniform="vertex")
-        self.start_entry = self._input(fields, 0, "Start Vertex", self.start)
-        self.end_entry = self._input(fields, 1, "End Vertex", self.end)
+        self.start_entry = self._input(fields, 0, "Start", self.start)
+        self.end_entry = self._input(fields, 1, "End", self.end)
         label(body, textvariable=self.hint, font=(UI, 9), color=MUTED,
               wraplength=265, justify="left").grid(sticky="w", pady=(4, 0))
         self.run_button = self._button(body, "Run Algorithm", self.run,
@@ -274,13 +382,7 @@ class GraphWindow:
         return entry
 
     def _workspace(self, page):
-        work = tk.Frame(page, bg=BG)
-        work.grid(row=1, column=1, sticky="nsew")
-        work.columnconfigure(0, weight=1)
-        work.rowconfigure(0, weight=3)
-        work.rowconfigure(1, weight=1)
-        view = card(work)
-        view.grid(row=0, column=0, sticky="nsew", pady=(0, 10))
+        view = self._panel()
         header = tk.Frame(view, bg=PAPER)
         header.pack(fill="x", padx=14, pady=9)
         label(header, "Graph", font=(UI, 13, "bold")).pack(side="left")
@@ -289,15 +391,6 @@ class GraphWindow:
         for caption, color in (("Start", START), ("End", END), ("Active", BLUE)):
             label(legend, "●", color=color).pack(side="left", padx=(8, 3))
             label(legend, caption, font=(UI, 9), color=MUTED).pack(side="left")
-        segments = tk.Frame(view, bg=ICE, padx=4, pady=3)
-        segments.pack(fill="x", padx=12, pady=(0, 6))
-        self.radios = {}
-        for i, name in enumerate(ALGORITHMS):
-            segments.columnconfigure(i, weight=1, uniform="algorithm")
-            button = self._button(segments, name, lambda n=name: self.select(n),
-                                  f"Select {name}.", width=48)
-            button.grid(row=0, column=i, sticky="ew", padx=1)
-            self.radios[name] = button
         ttk.Separator(view).pack(fill="x")
         self.canvas = tk.Canvas(view, bg=SURFACE, highlightthickness=0, width=320, height=160)
         self.canvas.pack(fill="both", expand=True)
@@ -308,19 +401,15 @@ class GraphWindow:
         ttk.Separator(view).pack(fill="x")
         label(view, textvariable=self.status, font=(MONO, 9), color=MUTED,
               width=1).pack(fill="x", padx=12, pady=6)
-        panel = card(work)
-        panel.grid(row=1, column=0, sticky="nsew")
+        panel = self._panel()
         top = tk.Frame(panel, bg=PAPER)
         top.pack(fill="x", padx=14, pady=7)
-        label(top, "Output", font=(UI, 13, "bold")).pack(side="left")
+        label(top, "Console", font=(UI, 13, "bold")).pack(side="left")
         self.copy_button = self._button(top, "Copy Output", self.copy_output, "Copy the formatted result.", width=108)
         self.copy_button.pack(side="right")
         ttk.Separator(panel).pack(fill="x")
         self.output = tk.Text(panel, bg=PAPER, fg=INK, font=(MONO, 10), height=6, width=1,
                               wrap="word", padx=14, pady=8, relief="flat", state="disabled")
-        scroll = ttk.Scrollbar(panel, command=self.output.yview)
-        self.output.configure(yscrollcommand=scroll.set)
-        scroll.pack(side="right", fill="y")
         self.output.pack(fill="both", expand=True)
 
     def browse(self):
@@ -334,11 +423,24 @@ class GraphWindow:
         self._selection_changed()
 
     def _show_error(self, message):
+        if message == self.error.get():
+            return
         self.error.set(message)
-        if message:
-            self.banner.grid()
-        else:
-            self.banner.grid_remove()
+        self.backdrop.itemconfigure(self.banner_id, state="normal" if message else "hidden")
+        self._layout()
+
+    def _filename(self, event=None):
+        c = self.filename
+        w = max(30, c.winfo_width())
+        c.delete("all")
+        capsule(c, (1, 2, w-1, 30), SURFACE, BORDER)
+        name = self.source.get()
+        font = Font(c, family=MONO, size=9)
+        while len(name) > 1 and font.measure(name+"…") > w-12:
+            name = name[:-1]
+        if name != self.source.get():
+            name += "…"
+        c.create_text(w/2, 16, text=name, font=(MONO, 9), fill=INK)
 
     def load_file(self, path):
         try:
@@ -349,11 +451,12 @@ class GraphWindow:
             return
         self.graph, self.weights = graph, weights
         self.source.set(Path(path).name)
+        self._filename()
         vertices = "vertex" if graph.n == 1 else "vertices"
         edges = "edge" if len(weights) == 1 else "edges"
         self.summary.set(f"{graph.n} {vertices} · {len(weights)} {edges}")
         self.start.set("0")
-        self.end.set(str(graph.n - 1))
+        self.end.set(str(min(4, graph.n - 1)))
         self._selection_changed()
 
     def _selection_changed(self):
@@ -422,7 +525,11 @@ class GraphWindow:
             self.reset_highlight()
             self._show_error(str(exc))
             return
-        self.reset_highlight()
+        self._stop_jobs()
+        self._clear_hover()
+        self.frame = 0
+        self.distances.clear()
+        self.status.set(INSPECT_HINT)
         self.arguments, self.result = args, result
         path = result.get("path", [])
         edges = result.get("tree_edges", result.get("edges", zip(path, path[1:])))
@@ -437,6 +544,7 @@ class GraphWindow:
         self.reset_button.set_enabled(True)
         self.redraw()
         if self.route:
+            self.next_frame = time.perf_counter() + FRAME_MS / 1000
             self.animation_job = self.root.after(FRAME_MS, self._advance)
 
     def reset_highlight(self):
@@ -567,7 +675,7 @@ class GraphWindow:
         for neighbor, _ in self.graph.adjacency[v]:
             self.canvas.create_line(x, y, *self.points[neighbor], fill="#38BDF8",
                                     width=3, tags="hover")
-        self.canvas.create_oval(x-21, y-21, x+21, y+21, outline="#38BDF8", width=2, tags="hover")
+        self.canvas.create_oval(x-39, y-39, x+39, y+39, outline="#38BDF8", width=2, tags="hover")
         self.canvas.tag_lower("hover", "weight" if self.graph.edges else "node")
 
     def _vertex_status(self, v):
@@ -594,55 +702,75 @@ class GraphWindow:
         self._color_node(u)
         self._color_node(v)
 
+    def _make_sprites(self):
+        canvas = self.canvas
+        self.trail = [canvas.create_line(0, 0, 0, 0, width=w, fill=c, capstyle="round", tags="wave")
+                      for w, c in zip(GLOW_WIDTHS, self.glow)]
+        self.comet = [canvas.create_oval(0, 0, 0, 0, fill=c, outline="", tags=("wave", "comet"))
+                      for c in (self.glow[1], PAPER)]
+        self.pulse = canvas.create_oval(0, 0, 0, 0, outline=self.glow[1], width=2,
+                                        state="hidden", tags="pulse")
+
     def _wave(self):
-        self.canvas.delete("wave")
         index, phase = divmod(self.frame, FRAMES_PER_EDGE)
-        if index >= len(self.route):
-            return
-        u, v = self.route[index]
-        x, y = self.points[u]
-        dx, dy = self.points[v][0]-x, self.points[v][1]-y
-        fraction = phase / FRAMES_PER_EDGE
-        head = (x + dx*fraction, y + dy*fraction)
-        tail = max(0, fraction - 0.27)
-        for width, color in zip((8, 4, 1.5), self.glow):
-            self.canvas.create_line(x+dx*tail, y+dy*tail, *head, width=width, fill=color,
-                                    capstyle="round", tags="wave")
-        x, y = head
-        self.canvas.create_oval(x-4, y-4, x+4, y+4, fill=self.glow[2], outline=self.glow[1], tags="wave")
+        if index < len(self.route):
+            u, v = self.route[index]
+            x, y = self.points[u]
+            dest_x, dest_y = self.points[v]
+            t = phase / FRAMES_PER_EDGE
+            ease = t * t * (3.0 - 2.0 * t)
+            hx, hy = x + (dest_x-x)*ease, y + (dest_y-y)*ease
+            for line in self.trail:
+                self.canvas.coords(line, x, y, hx, hy)
+            for item, radius in zip(self.comet, (6, 3)):
+                self.canvas.coords(item, hx-radius, hy-radius, hx+radius, hy+radius)
+        else:
+            self.canvas.itemconfigure("wave", state="hidden")
+        if index and phase < PULSE_FRAMES:
+            x, y = self.points[self.route[index-1][1]]
+            radius = 27 + 12 * phase / PULSE_FRAMES
+            self.canvas.coords(self.pulse, x-radius, y-radius, x+radius, y+radius)
+            self.canvas.itemconfigure(self.pulse, state="normal")
+        else:
+            self.canvas.itemconfigure(self.pulse, state="hidden")
 
     def _advance(self):
         self.animation_job = None
         self.frame += 1
-        if self.frame % FRAMES_PER_EDGE == 0:
-            self._light_edge(self.frame // FRAMES_PER_EDGE - 1)
-        if self.frame >= len(self.route) * FRAMES_PER_EDGE:
+        index, phase = divmod(self.frame, FRAMES_PER_EDGE)
+        if phase == 0:
+            self._light_edge(index - 1)
+        if self.frame >= len(self.route) * FRAMES_PER_EDGE + PULSE_FRAMES:
             self.finish_animation()
             return
         self._wave()
-        self.animation_job = self.root.after(FRAME_MS, self._advance)
+        # Schedule against the frame clock so Tk drawing time does not add drift.
+        now = time.perf_counter()
+        self.next_frame = max(now, self.next_frame + FRAME_MS / 1000)
+        delay = max(1, min(FRAME_MS, round((self.next_frame - now) * 1000)))
+        self.animation_job = self.root.after(delay, self._advance)
 
     def finish_animation(self):
-        """Settle the current result immediately, including isolated forest vertices."""
+        """Settle the edges and isolated forest vertices without rebuilding the scene."""
         if self.animation_job is not None:
             self.root.after_cancel(self.animation_job)
             self.animation_job = None
-        self.frame = len(self.route) * FRAMES_PER_EDGE
-        self.redraw()
+        for i in range(self.frame // FRAMES_PER_EDGE, len(self.route)):
+            self._light_edge(i)
+        for component in self.result.get("components", []):
+            for vertex in component:
+                if vertex not in self.lit_nodes:
+                    self.lit_nodes.add(vertex)
+                    self._color_node(vertex)
+        self.frame = len(self.route) * FRAMES_PER_EDGE + PULSE_FRAMES
+        self.canvas.delete("wave", "pulse")
 
     def redraw(self):
         canvas = self.canvas
         canvas.delete("all")
         width, height = canvas.winfo_width(), canvas.winfo_height()
         if width <= 1 or height <= 1:
-            width, height = canvas.winfo_reqwidth(), canvas.winfo_reqheight()
-        # A quiet blue-to-mint wash stays behind the graph and out of hit testing.
-        for i in range(48):
-            mix = i / 47
-            color = tuple(round(0.55*255 + 0.45*(a*(1-mix) + b*mix))
-                          for a, b in zip((220, 235, 250), (224, 245, 240)))
-            canvas.create_rectangle(i*width/48, 0, (i+1)*width/48+1, height,
-                                    fill="#%02x%02x%02x" % color, outline="", state="disabled")
+            width, height = 640, 360
         if self.graph is None:
             canvas.create_text(width/2, height/2, text="Open a graph or choose an example.",
                                fill=MUTED, font=(UI, 11))
@@ -661,33 +789,44 @@ class GraphWindow:
                                tags=("edge", f"edge-{u}-{v}"))
         for i, (u, v) in enumerate(self.route):
             tag = f"edge-{min(u,v)}-{max(u,v)}"
-            for layer, (size, color) in enumerate(zip((9, 4, 1.5), self.glow)):
+            for layer, (size, color) in enumerate(zip(GLOW_WIDTHS, self.glow)):
                 tags = (tag, "glow", f"glow-{i}", f"layer-{layer}")
                 if layer == 1:
                     tags += ("highlight",)
                 canvas.create_line(*self.points[u], *self.points[v], width=size,
                                    fill=color, capstyle="round", tags=tags, state="hidden")
+        moving = self.route and self.frame < len(self.route) * FRAMES_PER_EDGE + PULSE_FRAMES
+        if moving:
+            self._make_sprites()
         for (u, v), weight in self.edge_weights.items():
             self._weight_label(self.points[u], self.points[v], weight, f"edge-{u}-{v}")
         for v, (x, y) in enumerate(self.points):
             node = f"vertex-{v}"
-            circle = canvas.create_oval(x-15, y-15, x+15, y+15, width=1.5, tags=("node", node))
-            number = canvas.create_text(x, y, text=str(v), font=(MONO, 10, "bold"), tags=(node,))
+            for radius, tint in ((36, "#EDF5FB"), (31, "#DEEAF4")):
+                canvas.create_oval(x-radius, y-radius, x+radius, y+radius,
+                                   fill=tint, outline="", tags=(node, "halo"))
+            circle = canvas.create_oval(x-26, y-26, x+26, y+26, width=1.5, tags=("node", node))
+            canvas.create_arc(x-23, y-23, x+23, y+23, start=45, extent=86, style="arc",
+                              outline="#E0F2FE", width=2, tags=(node,))
+            number = canvas.create_text(x, y, text=str(v), font=(MONO, 13, "bold"), tags=(node,))
             self.node_items[v] = circle, number
             if v in self.badges:
-                badge = canvas.create_text(x+18, y-16, text=f"#{self.badges[v]}", fill=ACCENT,
+                badge = canvas.create_text(x+24, y-23, text=f"#{self.badges[v]}", fill=ACCENT,
                                            font=(MONO, 8, "bold"), tags=("step", f"step-{v}", node))
                 l, t, r, b = canvas.bbox(badge)
                 backing = capsule(canvas, (l-2, t, r+2, b), PAPER, BORDER, (f"step-{v}", node))
                 canvas.tag_lower(backing, badge)
         for i in range(self.frame // FRAMES_PER_EDGE):
             self._light_edge(i)
-        if self.frame == len(self.route) * FRAMES_PER_EDGE:
+        if not moving:
             for component in self.result.get("components", []):
                 self.lit_nodes.update(component)
         for v in self.node_items:
             self._color_node(v)
-        self._wave()
+        if moving:
+            canvas.tag_raise(self.pulse)
+            canvas.tag_raise("comet")
+            self._wave()
         if self.hover_target and self.hover_target.startswith("vertex-"):
             self._vertex_halo(int(self.hover_target.split("-")[1]))
 
