@@ -1,0 +1,309 @@
+"""Exercise the desktop controls and inspect what Tk actually drew."""
+
+import io
+import math
+import sys
+import tkinter as tk
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from src import gui
+from src.dijkstra import dijkstra
+from src.display import format_result
+from src.graph import build_graph, load_graph
+from src.kruskal import kruskal
+from src.prim import prim
+from src.traversal import bfs, dfs
+
+
+DATA = Path(__file__).resolve().parents[1] / "test_data"
+
+
+class GraphWindowTests(unittest.TestCase):
+    def setUp(self):
+        self.root = tk.Tk()
+        self.root.withdraw()
+        self.stdout = io.StringIO()
+        self.enterContext(patch("sys.stdout", self.stdout))
+        self.callback_errors = []
+        self.root.report_callback_exception = lambda *info: self.callback_errors.append(info)
+
+    def tearDown(self):
+        try:
+            self.root.update_idletasks()
+        finally:
+            self.root.destroy()
+        self.assertEqual(self.callback_errors, [])
+
+    def window(self, filename=None):
+        path = DATA / filename if filename else None
+        return gui.GraphWindow(self.root, path)
+
+    def test_startup_without_file(self):
+        app = self.window()
+        self.assertIsNone(app.graph)
+        self.assertFalse(app.run_button.enabled)
+        self.assertFalse(app.error.get())
+
+    def test_entry_point_accepts_optional_file(self):
+        for argv in ([], [str(DATA / "sample.txt")]):
+            with self.subTest(argv=argv), patch.object(gui.tk, "Tk", return_value=self.root), \
+                    patch.object(gui, "GraphWindow", wraps=gui.GraphWindow) as window:
+                self.root.after_idle(self.root.quit)
+                gui.main(argv)
+                self.assertIs(window.call_args.args[0], self.root)
+                path = window.call_args.args[1]
+                self.assertEqual(str(path) if path else None, argv[0] if argv else None)
+                for widget in self.root.winfo_children():
+                    widget.destroy()
+
+    def test_fixture_load_replaces_canvas_and_summary(self):
+        app = self.window("sample.txt")
+        for name, n, m in (("sample.txt", 5, 6), ("single_vertex.txt", 1, 0),
+                           ("disconnected.txt", 6, 3)):
+            with self.subTest(name=name):
+                app.load_file(DATA / name)
+                self.assertEqual(app.graph.n, n)
+                noun = "vertex" if n == 1 else "vertices"
+                self.assertEqual(app.summary.get(), f"{n} {noun} · {m} edges")
+                self.assertEqual(len(app.canvas.find_withtag("node")), n)
+                self.assertEqual(len(app.canvas.find_withtag("edge")), m)
+                self.assertEqual(len(app.canvas.find_withtag("weight")), m)
+                self.assertFalse(app.error.get())
+
+    def test_vertex_fields_follow_selected_algorithm(self):
+        app = self.window("sample.txt")
+        for name in ("Dijkstra", "Prim", "Kruskal", "DFS", "BFS"):
+            with self.subTest(name=name):
+                app.radios[name].invoke()
+                self.assertEqual(app.start_entry["state"] == "normal", name in ("DFS", "BFS", "Dijkstra"))
+                self.assertEqual(app.end_entry["state"] == "normal", name == "Dijkstra")
+                self.assertEqual([key for key, b in app.radios.items() if b.primary], [name])
+
+    def test_run_actions_match_shared_formatter_and_edges(self):
+        app = self.window("sample.txt")
+        graph = load_graph(DATA / "sample.txt")
+        cases = [
+            ("DFS", {"start": 1}, dfs(graph, 1)),
+            ("BFS", {"start": 1}, bfs(graph, 1)),
+            ("Dijkstra", {"source": 1, "destination": 4}, dijkstra(graph, 1, 4)),
+            ("Prim", {"start": 0}, prim(graph, 0)),
+            ("Kruskal", {}, kruskal(graph)),
+        ]
+        for name, args, result in cases:
+            with self.subTest(name=name):
+                app.radios[name].invoke()
+                app.start.set("1")
+                app.end.set("4")
+                app.run_button.invoke()
+                self.assertIsNotNone(app.animation_job)
+                self.assertTrue(app.canvas.find_withtag("wave"))
+                app.finish_animation()
+                self.assertIsNone(app.animation_job)
+                self.assertFalse(app.canvas.find_withtag("wave"))
+                self.assertTrue(self.stdout.getvalue().endswith(format_result(name, args, result) + "\n"))
+                self.assertEqual(app.output.get("1.0", "end-1c"), format_result(name, args, result))
+                self.assertEqual(str(app.output["state"]), "disabled")
+                order = result.get("visit_order", result.get("path", []))
+                edges = result.get("tree_edges", result.get("edges", list(zip(order, order[1:]))))
+                expected = {f"edge-{min(u,v)}-{max(u,v)}" for u, v, *_ in edges}
+                actual = {tag for item in app.canvas.find_withtag("highlight")
+                          for tag in app.canvas.gettags(item) if tag.startswith("edge-")}
+                self.assertEqual(actual, expected)
+                colors = gui.PATH_GLOW if name == "Dijkstra" else gui.SKY_GLOW
+                for i, color in enumerate(colors):
+                    layer = app.canvas.find_withtag(f"layer-{i}")
+                    self.assertEqual(len(layer), len(expected))
+                    for item in layer:
+                        self.assertEqual(app.canvas.itemcget(item, "fill"), color)
+                        self.assertEqual(app.canvas.itemcget(item, "state"), "normal")
+                badges = set(app.canvas.find_withtag("step"))
+                self.assertEqual(len(badges), len(order))
+                for number, vertex in enumerate(order, 1):
+                    badge, = badges.intersection(app.canvas.find_withtag(f"vertex-{vertex}"))
+                    self.assertEqual(app.canvas.itemcget(badge, "text"), f"#{number}")
+
+    def test_forest_and_unreachable_results(self):
+        app = self.window("disconnected.txt")
+        for name in ("Prim", "Kruskal"):
+            app.radios[name].invoke()
+            app.run_button.invoke()
+            app.finish_animation()
+            self.assertIn("Status: msf", app.output.get("1.0", "end-1c"))
+            self.assertEqual(len(app.canvas.find_withtag("highlight")), 3)
+        app.radios["Dijkstra"].invoke()
+        app.end.set("4")
+        app.run_button.invoke()
+        self.assertIn("No path found", app.output.get("1.0", "end-1c"))
+        self.assertFalse(app.canvas.find_withtag("highlight"))
+
+    def test_invalid_startup_and_recovery(self):
+        app = self.window("missing-file.txt")
+        self.assertIn("missing-file.txt", app.error.get())
+        self.assertIsNone(app.graph)
+        app.load_file(DATA / "sample.txt")
+        graph = app.graph
+        app.load_file(DATA / "invalid_edge_count.txt")
+        self.assertIn("edge count", app.error.get().lower())
+        self.assertIs(app.graph, graph)
+        app.run_button.invoke()
+        self.assertFalse(app.error.get())
+
+    def test_invalid_vertex_and_negative_weight_are_inline(self):
+        app = self.window("negative.txt")
+        app.radios["Dijkstra"].invoke()
+        for start, end, message in (("abc", "0", "integer"), ("0", "99", "0"),
+                                    ("0", "1", "negative edge weights")):
+            with self.subTest(start=start, end=end):
+                app.start.set(start)
+                app.end.set(end)
+                app.run_button.invoke()
+                self.assertIn(message, app.error.get())
+                self.assertFalse(app.canvas.find_withtag("highlight"))
+        app.radios["BFS"].invoke()
+        app.run_button.invoke()
+        self.assertFalse(app.error.get())
+
+    def test_sum_exceeding_digit_limit_recovers(self):
+        limit = sys.get_int_max_str_digits()
+        if not limit:
+            self.skipTest("Interpreter digit limit is disabled")
+        weight = 9 * 10 ** (limit - 1)
+        graph = build_graph(3, [(0, 1, weight), (1, 2, weight)])
+        with patch("src.gui.load_graph", return_value=graph):
+            app = self.window("large.txt")
+        app.radios["Dijkstra"].invoke()
+        app.end.set("2")
+        app.run_button.invoke()
+        self.assertIn("limit", app.error.get().lower())
+        self.assertFalse(app.canvas.find_withtag("highlight"))
+        app.radios["DFS"].invoke()
+        app.run_button.invoke()
+        self.assertIn("Visit order", app.output.get("1.0", "end-1c"))
+
+    def test_reset_keeps_graph_and_output(self):
+        app = self.window("sample.txt")
+        graph = app.graph
+        app.run_button.invoke()
+        before = app.output.get("1.0", "end-1c")
+        app.reset_button.invoke()
+        self.assertIsNone(app.animation_job)
+        self.assertFalse(app.canvas.find_withtag("wave"))
+        self.assertIs(app.graph, graph)
+        self.assertFalse(app.canvas.find_withtag("highlight"))
+        self.assertFalse(app.canvas.find_withtag("step"))
+        self.assertEqual(len(app.canvas.find_withtag("node")), 5)
+        self.assertEqual(app.output.get("1.0", "end-1c"), before)
+
+    def test_copy_uses_exact_output_and_acknowledges(self):
+        app = self.window("sample.txt")
+        app.run_button.invoke()
+        with patch.object(self.root, "clipboard_clear") as clear, \
+                patch.object(self.root, "clipboard_append") as append:
+            app.copy_button.invoke()
+        clear.assert_called_once_with()
+        append.assert_called_once_with(app.output.get("1.0", "end-1c"))
+        self.assertEqual(app.copy_button.title, "Copied ✓")
+        app.radios["BFS"].invoke()
+        self.assertEqual(app.copy_button.title, "Copy Output")
+
+    def test_inspector_reads_incident_neighbors(self):
+        app = self.window("sample.txt")
+        node = app.canvas.find_withtag("node")[0]
+        left, top, right, bottom = app.canvas.coords(node)
+        event = tk.Event()
+        event.widget = app.canvas
+        event.x, event.y = (left + right) / 2, (top + bottom) / 2
+        app._inspect(event)
+        self.assertIn("Vertex 0", app.status.get())
+        self.assertIn("Degree 2", app.status.get())
+        self.assertIn("Neighbors 1, 2", app.status.get())
+        self.assertIsInstance(app.popup, tk.Toplevel)
+        self.assertIn("Degree  2", app.tip_text["text"])
+        self.assertTrue(app.canvas.find_withtag("hover"))
+        tip = app.popup
+        app._clear_hover()
+        self.assertFalse(tip.winfo_exists())
+        self.assertFalse(app.canvas.find_withtag("hover"))
+
+    def test_hover_distance_edge_weight_and_control_hint(self):
+        app = self.window("sample.txt")
+        app.select("Dijkstra")
+        app.run()
+        app.finish_animation()
+        event = tk.Event()
+        event.widget = app.canvas
+        event.x, event.y = app.points[4]
+        app._inspect(event)
+        self.assertIn("Vertex 4 · End", app.tip_text["text"])
+        self.assertIn("Shortest Distance  6", app.tip_text["text"])
+        item = next(i for i in app.canvas.find_withtag("edge-0-1")
+                    if "weight" in app.canvas.gettags(i))
+        event.x, event.y = app.canvas.coords(item)
+        app._inspect(event)
+        self.assertIn("Edge (0 — 1) · Weight: 2", app.tip_text["text"])
+        self.assertIn("Active", app.tip_text["text"])
+        # Native crossing events are only delivered to a mapped widget.
+        self.root.deiconify()
+        self.root.update()
+        app.run_button.event_generate("<Enter>")
+        self.assertIn("Enter", app.tip_text["text"])
+        app.run_button.event_generate("<Leave>")
+        self.assertIsNone(app.popup)
+
+    def test_animation_advances_and_cancels_on_destroy(self):
+        app = self.window("sample.txt")
+        app.run()
+        # Drive each scheduled callback via Tcl's event loop.
+        timeout = self.root.after(2000, self.root.quit)
+        def check_progress():
+            if app.lit_edges:
+                self.root.quit()
+            else:
+                self.root.after(gui.FRAME_MS, check_progress)
+        self.root.after(gui.FRAME_MS, check_progress)
+        self.root.mainloop()
+        self.root.after_cancel(timeout)
+        self.assertGreaterEqual(len(app.lit_edges), 1)
+        self.assertLess(len(app.lit_edges), len(app.route))
+        self.assertIn(app.route[0][1], app.lit_nodes)
+        event = tk.Event()
+        event.widget = app.canvas
+        event.x, event.y = app.points[0]
+        app._inspect(event)
+        tip = app.popup
+        job = app.animation_job
+        app.banner.master.destroy()
+        self.assertFalse(tip.winfo_exists())
+        self.assertIsNone(app.animation_job)
+        self.assertNotIn(job, self.root.tk.call("after", "info"))
+
+    def test_natural_completion_and_replacing_an_active_run(self):
+        app = self.window("sample.txt")
+        app.run()
+        first_job = app.animation_job
+        app.select("Dijkstra")
+        self.assertNotIn(first_job, self.root.tk.call("after", "info"))
+        app.end.set("1")
+        app.run()
+        self.root.after(600, self.root.quit)
+        self.root.mainloop()
+        self.assertIsNone(app.animation_job)
+        self.assertEqual(app.lit_edges, {(0, 1)})
+        self.assertFalse(app.canvas.find_withtag("wave"))
+
+    def test_layout_center_circle_and_rings(self):
+        for n, ring_count in ((1, 1), (2, 1), (12, 1), (13, 2), (40, 3)):
+            with self.subTest(n=n):
+                points = gui.node_positions(n, 640, 400)
+                self.assertEqual(len(set(points)), n)
+                radii = {round(math.hypot(x - 320, y - 200), 4) for x, y in points}
+                self.assertEqual(len(radii), ring_count)
+                if n == 1:
+                    self.assertEqual(points, [(320, 200)])
+                self.assertNotEqual(points, gui.node_positions(n, 720, 480))
+
+
+if __name__ == "__main__":
+    unittest.main()
