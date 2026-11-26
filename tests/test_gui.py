@@ -43,6 +43,8 @@ class GraphWindowTests(unittest.TestCase):
     def test_startup_uses_sample_and_valid_vertex_defaults(self):
         app = self.window()
         self.assertEqual(app.source.get(), "sample.txt")
+        self.assertIn("Total weight: 6", app.output.get("1.0", "end"))
+        self.assertIsNotNone(app.animation_job)
         self.assertEqual((app.start.get(), app.end.get()), ("0", "4"))
         self.assertTrue(app.run_button.enabled)
         app.load_file(DATA / "single_vertex.txt")
@@ -75,7 +77,7 @@ class GraphWindowTests(unittest.TestCase):
                 app.load_file(DATA / name)
                 self.assertEqual(app.graph.n, n)
                 noun = "vertex" if n == 1 else "vertices"
-                self.assertEqual(app.summary.get(), f"{n} {noun} · {m} edges")
+                self.assertEqual(app.summary.get(), f"{n} {noun} • {m} edges")
                 self.assertEqual(len(app.canvas.find_withtag("node")), n)
                 self.assertEqual(len(app.canvas.find_withtag("edge")), m)
                 self.assertEqual(len(app.canvas.find_withtag("weight")), m)
@@ -125,7 +127,7 @@ class GraphWindowTests(unittest.TestCase):
                     layer = app.canvas.find_withtag(f"layer-{i}")
                     self.assertEqual(len(layer), len(expected))
                     for item in layer:
-                        self.assertEqual(float(app.canvas.itemcget(item, "width")), (14, 6.5, 2.2)[i])
+                        self.assertEqual(float(app.canvas.itemcget(item, "width")), (16, 9, 3.5, 1.5)[i])
                         self.assertEqual(app.canvas.itemcget(item, "fill"), color)
                         self.assertEqual(app.canvas.itemcget(item, "state"), "normal")
                 badges = set(app.canvas.find_withtag("step"))
@@ -221,10 +223,10 @@ class GraphWindowTests(unittest.TestCase):
     def test_inspector_reads_incident_neighbors(self):
         app = self.window("sample.txt")
         node = app.canvas.find_withtag("node")[0]
-        left, top, right, bottom = app.canvas.coords(node)
+        x, y = app.canvas.coords(node)
         event = tk.Event()
         event.widget = app.canvas
-        event.x, event.y = (left + right) / 2, (top + bottom) / 2
+        event.x, event.y = x, y
         app._inspect(event)
         self.assertIn("Vertex 0", app.status.get())
         self.assertIn("Degree 2", app.status.get())
@@ -310,7 +312,11 @@ class GraphWindowTests(unittest.TestCase):
         self.assertEqual(app.backdrop.type(app.background_id), "image")
         self.assertNotEqual(app.ambient.get(0, 0), app.ambient.get(180, 130))
         self.assertEqual(len(app.panels), 3)
-        self.assertEqual(len(app.backdrop.find_withtag("rim")), 12)
+        self.assertEqual(float(self.root.attributes("-alpha")), 1.0)
+        for item, image in app.cards:
+            self.assertEqual(app.backdrop.type(item), "image")
+            self.assertTrue(image.transparency_get(0, 0))
+            self.assertFalse(image.transparency_get(48, 48))
         sidebar, graph, console = map(app.backdrop.coords, app.panels)
         self.assertLess(sidebar[0], graph[0])
         self.assertEqual(graph[0], console[0])
@@ -329,9 +335,9 @@ class GraphWindowTests(unittest.TestCase):
         self.assertIsInstance(app.popup, tk.Toplevel)
         button.event_generate("<ButtonPress-1>", x=10, y=10)
         self.assertTrue(button.pressed)
-        self.assertEqual(app.algorithm.get(), "DFS")
+        self.assertEqual(app.algorithm.get(), "Dijkstra")
         button.event_generate("<ButtonRelease-1>", x=-4, y=10)
-        self.assertEqual(app.algorithm.get(), "DFS")
+        self.assertEqual(app.algorithm.get(), "Dijkstra")
         self.assertFalse(button.pressed)
         button.event_generate("<ButtonPress-1>", x=10, y=10)
         button.event_generate("<ButtonRelease-1>", x=10, y=10)
@@ -342,14 +348,16 @@ class GraphWindowTests(unittest.TestCase):
         app.run_button.invoke()
         canvas = app.canvas
         scene = canvas.find_all()
-        self.assertEqual(gui.FRAME_MS, 16)
+        self.assertEqual(gui.FRAME_MS, 8)
         u, v = app.route[0]
         x, y = app.points[u]
         dest_x, dest_y = app.points[v]
 
         def tick():
             self.root.after_cancel(app.animation_job)
-            app._advance()
+            now = app.wave_start + (app.frame + 1.01) / 120
+            with patch("src.gui.time.perf_counter", return_value=now):
+                app._advance()
             self.assertEqual(canvas.find_all(), scene)
 
         tick()
@@ -358,8 +366,8 @@ class GraphWindowTests(unittest.TestCase):
         hx, hy = x + (dest_x-x)*ease, y + (dest_y-y)*ease
         for item in app.trail:
             self.assertEqual(canvas.coords(item), [x, y, hx, hy])
-        for item, r in zip(app.comet, (6, 3)):
-            self.assertEqual(canvas.coords(item), [hx-r, hy-r, hx+r, hy+r])
+        self.assertEqual(canvas.coords(app.comet), [hx, hy])
+        self.assertEqual(app.orbs["comet"].width(), 28)
         for _ in range(gui.FRAMES_PER_EDGE-1):
             tick()
         self.assertEqual(canvas.itemcget(app.pulse, "state"), "normal")
@@ -367,10 +375,34 @@ class GraphWindowTests(unittest.TestCase):
         tick()
         self.assertGreater(canvas.coords(app.pulse)[2], pulse_before[2])
         nodes = canvas.find_withtag("node")
-        self.assertEqual(canvas.coords(nodes[0])[2] - canvas.coords(nodes[0])[0], 52)
+        self.assertEqual(canvas.type(nodes[0]), "image")
+        self.assertEqual(app.orbs["Start"].width(), 96)
         app.finish_animation()
         self.assertEqual(canvas.find_withtag("node"), nodes)
         self.assertFalse(canvas.find_withtag("pulse"))
+
+    def test_late_frame_catches_up_without_losing_edges(self):
+        app = self.window()
+        app.run()
+        self.root.after_cancel(app.animation_job)
+        with patch("src.gui.time.perf_counter", return_value=app.wave_start + .26):
+            app._advance()
+        self.assertEqual(app.frame, 31)
+        self.assertEqual(len(app.lit_edges), 2)
+
+    def test_slider_moves_between_rows_and_reset_cancels_it(self):
+        app = self.window()
+        self.root.deiconify()
+        self.root.update()
+        app.select("Prim")
+        origin = app.slide_position
+        self.assertIsNotNone(origin)
+        self.root.after(65, self.root.quit)
+        self.root.mainloop()
+        self.assertNotEqual(app.slide_position, origin)
+        app.reset_highlight()
+        self.assertIsNone(app.slide_job)
+        self.assertTrue(all(button.slider is None for button in app.radios.values()))
 
     def test_layout_center_circle_and_rings(self):
         for n, ring_count in ((1, 1), (2, 1), (12, 1), (13, 2), (40, 3)):
