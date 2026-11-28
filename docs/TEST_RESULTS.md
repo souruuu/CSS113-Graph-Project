@@ -1,6 +1,8 @@
 # CSS113 Graph Project — Test Results
 
-## Baseline และ Runtime
+## สภาพแวดล้อมและรุ่นที่ทดสอบ
+
+เนสทดสอบระบบรวมและตรวจสอบระบบรอบสุดท้ายบน Windows โดยใช้ AI ช่วยรันชุดทดสอบ ตรวจผล และจัดเก็บหลักฐาน
 
 | รายการ | หลักฐาน |
 |---|---|
@@ -8,7 +10,7 @@
 | Verified Git tree | `76f29c1b0bc48f27e6a6dab37ba8d818b5a8afbb` ตรงกับ PR head `2a51cc1ca0f81e0994dd2fc49fa74938965d30ba` |
 | Execution | 28 พฤศจิกายน 2569 (2026), Asia/Bangkok |
 | Runtime | Windows 11 x64 build 26300, CPython 3.13.12, Tcl/Tk 8.6.12, fresh virtual environment และ native desktop display |
-| Source provenance | Exact-commit archive ตรวจ raw Git blobs ครบ 40/40 ไฟล์ Protected paths เทียบ baseline ก่อน GUI ตรง 34/34 และ Owner-accepted revision ตรง 39/40 โดยต่างเฉพาะ `tests/test_gui.py` |
+| ที่มาของ source | ตรวจ Git blobs ของไฟล์ทั้งหมดใน archive ของ PR #10 ครบ 40/40 ไฟล์ เมื่อเทียบกับรุ่น GUI ที่เนสตรวจรับ (`f85c7cd`) ตรงกัน 39/40 ไฟล์ โดยต่างเฉพาะ `tests/test_gui.py` |
 
 รันจาก root ของ exact-commit clean copy ผ่าน interpreter ใน venv คำสั่งหลักและ entrypoints ที่ตรวจมีดังนี้
 
@@ -20,6 +22,14 @@ python -E -s -B -m src.gui test_data/sample.txt
 ```
 
 Exact argv, environment, exit codes และ timing ของ external probes อยู่ใน `execution-full-regression.json`, `gui-integration-execution.txt`, `interaction-lifecycle.txt` และ process transcripts ใน evidence bundle
+
+### ขอบเขตไฟล์ที่ใช้ตรวจ Git blobs
+
+| รอบตรวจ | ไฟล์ที่เทียบ | ผล |
+|---|---|---|
+| หลัง merge PR #9 | ไฟล์ทั้ง 34 รายการของรุ่นก่อน GUI (`0e46a4a`) รวมเอกสารและ `.gitignore` เทียบกับ `a6d3f60` | ตรงกัน 34/34 และเพิ่ม `src/gui.py` กับ `tests/test_gui.py` |
+| หลัง merge PR #10 | ไฟล์เดิมจาก PR #9 จำนวน 34 รายการ เมื่อไม่นับ `src/gui.py` กับ `tests/test_gui.py` ที่ PR #10 แก้ไข เทียบกับ `f87ea13` | ตรงกัน 34/34 รวมเอกสารและ `.gitignore` เช่นเดียวกับรุ่นก่อน GUI |
+| ตรวจเอกสาร 04.1 | ไฟล์ภายใต้ `src/`, `tests/` และ `test_data/` เทียบกับ `f87ea13` | ตรงกัน 34/34 โดยรวม source และ tests ของ GUI รุ่นใหม่ |
 
 ## ผลรันหลัง merge PR #10
 
@@ -102,19 +112,19 @@ python -E -s -B -X utf8 -m unittest discover -s tests -v
 ## หลักฐานเดิมที่นำมาใช้
 
 - **Algorithm exhaustive** จาก baseline `0e46a4abf01aa92344d8a80f594b067ef80004c4` ได้แก่ Prim 16,384 graph/start pairs และ Kruskal 12,288 calls บนกราฟ 4,096 แบบ ตรวจย้อนกลับได้จาก `algorithm-results.json`, manifest ของ baseline เดิม และ Git blob equivalence ของ Graph, Algorithms, DSU, contracts และ fixtures
-- **Owner Visual Acceptance** และ historical performance จาก revision `f85c7cdd55bbde7b9fffc79a6d30b010b3af0b21` มี `GUI_OWNER_ACCEPTANCE_RECORD.md`, `owner-accepted-tested-source.zip` และ `historical/ab-summary.json` จาก handoff Chat 06 Production GUI ตรง byte-for-byte กับ merge tree หลัง GR-01 ตัวเลข benchmark และผล Owner Acceptance มาจากรอบเดิม [PR #10](https://github.com/souruuu/CSS113-Graph-Project/pull/10)
+- **การตรวจรับ GUI และผลวัดประสิทธิภาพเดิม** อ้างอิง revision `f85c7cdd55bbde7b9fffc79a6d30b010b3af0b21` และหลักฐาน `GUI_OWNER_ACCEPTANCE_RECORD.md`, `owner-accepted-tested-source.zip` กับ `historical/ab-summary.json` ไฟล์ GUI ที่ใช้รันตรงกันทุกไบต์กับ merge tree หลังแก้ GR-01 จึงใช้ผลตรวจรับของเนสและตัวเลข benchmark จากรอบเดิมได้ [PR #10](https://github.com/souruuu/CSS113-Graph-Project/pull/10)
 
 ## Reported Pre-merge Linux Verification
 
-Chat 05 รายงาน **128/128** บน verified PR head `2a51cc1ca0f81e0994dd2fc49fa74938965d30ba` ด้วย Linux, CPython 3.13.5, Tcl/Tk 8.6.16 และ Xvfb หลังรอบที่ใช้ Xvfb โดยตรงคืน exit `0` รายงาน headless 94 passed / 34 skipped และ missing GUI modules 93 passed / 35 skipped ชุดหลักฐานที่เข้าถึงได้มีรายงานพร้อม SHA แต่ยังไม่มี raw Linux logs ให้ revalidate ผลดังกล่าวอยู่ในหมวด **Reported Pre-merge Linux Verification** ส่วน PR description ที่ระบุ `Not Run` เป็นสถานะก่อนการตรวจ Linux รอบหลัง [PR #10](https://github.com/souruuu/CSS113-Graph-Project/pull/10)
+รายงานการตรวจ PR #10 ระบุผล **128/128** บน PR head `2a51cc1ca0f81e0994dd2fc49fa74938965d30ba` ด้วย Linux, CPython 3.13.5, Tcl/Tk 8.6.16 และ Xvfb รอบที่เรียก Xvfb โดยตรงจบด้วย exit `0` รายงาน headless ผ่าน 94 และข้าม 34 รายการ ส่วนกรณีขาด GUI modules ผ่าน 93 และข้าม 35 รายการ มี SHA ของรุ่นที่ทดสอบ ส่วนบันทึกผลรัน Linux ฉบับเต็มยังไม่พร้อมให้ตรวจยืนยันอิสระ ข้อความ `Not Run` ใน PR เป็นสถานะก่อนการตรวจ Linux รอบดังกล่าว [PR #10](https://github.com/souruuu/CSS113-Graph-Project/pull/10)
 
 ## Pending Verification
 
-Independent Member-Machine Verification เลื่อนไปตามการตัดสินใจของ Owner ส่วน Final Release Candidate Verification, Clean Extraction และ Submission ZIP Verification รอขั้นตอนส่งมอบ [เกณฑ์ก่อนส่ง](TEST_PLAN.md#6-verification-before-delivery)
+การทดสอบบนเครื่องสมาชิกอีกคนยังไม่ได้ดำเนินการ ส่วนการตรวจ Release Candidate และการแตกแล้วทดสอบ Submission ZIP อยู่ในขั้นตอนเตรียมส่ง [เกณฑ์ก่อนส่ง](TEST_PLAN.md#6-verification-before-delivery)
 
 ## Post-merge Artifacts
 
-ชุดหลักฐานของทีม `post-merge-gui-redesign-20261128` จาก Final System Verification (Chat 03) เก็บภายนอก Repository อ้างไฟล์จากชื่อใน bundle และตรวจ SHA-256 ด้วย `EVIDENCE_SHA256.txt` โดย root report คือ `FINAL_POST_MERGE_SYSTEM_VERIFICATION_REPORT.md` สำหรับ Tested SHA `f87ea137c2933f72536d58ea7ec5ad7dc3fa02fb`
+ชุดหลักฐานภายนอก Repository ชื่อ `post-merge-gui-redesign-20261128` มาจากการตรวจระบบรอบสุดท้ายหลัง merge PR #10 ระบุไฟล์ด้วยชื่อในชุดหลักฐานและตรวจ SHA-256 ผ่าน `EVIDENCE_SHA256.txt` รายงานหลักคือ `FINAL_POST_MERGE_SYSTEM_VERIFICATION_REPORT.md` สำหรับ commit `f87ea137c2933f72536d58ea7ec5ad7dc3fa02fb`
 
 | Key | Artifact | ใช้ยืนยัน |
 |---|---|---|

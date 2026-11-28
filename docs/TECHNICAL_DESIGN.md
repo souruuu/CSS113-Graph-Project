@@ -68,7 +68,7 @@ class Graph:
 - ปรับ `(u, v, w)` ให้ `u < v` ก่อนจัดเก็บใน `edges`
 - เรียง `adjacency[u]` ตาม `neighbor vertex ID` จากน้อยไปมากเพื่อให้ DFS/BFS deterministic
 - `build_graph(n, edges)` และ `load_graph(path)` ต้องใช้ validation rules เดียวกัน
-- **เจ้าของ Graph/Core:** คนที่ 1; เปลี่ยนรูปแบบข้อมูลหลังเริ่มงานต้องแจ้งเบสและคิวก่อน
+- เนสดูแล Graph Core การเปลี่ยนรูปแบบข้อมูลที่ใช้ร่วมกันต้องตกลงกับเบสและคิวก่อน
 
 ## 3. Shared Function Contracts
 
@@ -104,7 +104,7 @@ class Graph:
 - Prim/Kruskal: ถ้ากราฟเชื่อมต่อ `component_count=1`, `status="mst"`; ไม่เชื่อมต่อ `component_count>1`, `status="msf"`; ต้องไม่แสดง MSF ว่าเป็น MST
 - `components` ต้องรวม **isolated vertices**; `N=1, M=0` เป็น MST ที่มี Edge 0 เส้น, Total Weight 0
 - Invalid start/source/destination → `ValueError` (ไม่คืนค่า `unreachable` เพราะเป็น parameter error)
-- Input File / Graph Parse Error → `ValueError` แบบอ่านข้อความได้ หรือ `GraphInputError(ValueError)` หากทีมใช้ subclass เดียวกัน; CLI และ GUI จับและแสดงข้อผิดพลาด โดย baseline นี้ใช้ `ValueError` สำหรับ file/parse errors
+- `load_graph()` รายงานปัญหาการอ่านหรือแปลงไฟล์ด้วย `ValueError` พร้อมข้อความอธิบายสาเหตุ CLI และ GUI จับข้อผิดพลาดนี้เพื่อแสดงให้ผู้ใช้ทราบ
 
 
 ## 4. Determinism / Tie-breaking
@@ -175,11 +175,11 @@ GUI คงกราฟและผลเดิมเมื่อเปิดไ�
 
 `Vᵣ`, `Eᵣ` คือขนาดของ component ที่เข้าถึง และ `α` คือ inverse Ackermann function สำหรับ path compression กับ union by size ค่าใช้จ่าย GUI เพิ่มตาม geometry, จำนวน canvas items และขนาด raster ภายใต้ budget จึงวัดแยกจาก algorithm runtime
 
-## 8. Module Ownership และ Test Coverage
+## 8. โมดูลและการทดสอบ
 
-- Member 1 ดูแล [`graph.py`](../src/graph.py), [`traversal.py`](../src/traversal.py) และ GUI Findings/Redesign
-- เบสดูแล [`prim.py`](../src/prim.py), [`kruskal.py`](../src/kruskal.py) และ [`dsu.py`](../src/dsu.py)
-- คิวดูแล [`dijkstra.py`](../src/dijkstra.py), [`main.py`](../src/main.py), [`display.py`](../src/display.py), Integration และ Original GUI
+- เนสพัฒนา [`graph.py`](../src/graph.py) และ [`traversal.py`](../src/traversal.py) รวมถึงแก้ปัญหา GUI รุ่นแรกและปรับ GUI รุ่นปัจจุบัน
+- เบสพัฒนา [`prim.py`](../src/prim.py), [`kruskal.py`](../src/kruskal.py) และ [`dsu.py`](../src/dsu.py)
+- คิวพัฒนา [`dijkstra.py`](../src/dijkstra.py), [`main.py`](../src/main.py), [`display.py`](../src/display.py) เชื่อมอัลกอริทึมเข้ากับ CLI และพัฒนา GUI รุ่นแรก
 - [`tests/`](../tests/) และ [`test_data/`](../test_data/) ครอบคลุม TC01–TC16, GUI, geometry/raster และ environment behavior ดู [Test Plan](TEST_PLAN.md), [Test Results](TEST_RESULTS.md) และ [Contribution Log](CONTRIBUTION_LOG.md)
 
 ## 9. Change Control
@@ -188,7 +188,7 @@ GUI คงกราฟและผลเดิมเมื่อเปิดไ�
 
 ## 10. Known Limitations
 
-- Dense-edge cache เพิ่ม initial rendering cost หลักฐาน resize เดิมของกราฟ 50 vertices / 400 edges อยู่ในเป้า ≤150 ms จำนวน 3/5 ครั้ง สูงสุด 237.901 ms Owner รับข้อจำกัดนี้ไว้แล้ว [PR #10 — Risk](https://github.com/souruuu/CSS113-Graph-Project/pull/10)
+- Dense-edge cache เพิ่ม initial rendering cost หลักฐาน resize เดิมของกราฟ 50 vertices / 400 edges อยู่ในเป้า ≤150 ms จำนวน 3/5 ครั้ง สูงสุด 237.901 ms เนสรับข้อจำกัดนี้ระหว่างตรวจ GUI [PR #10 — Risk](https://github.com/souruuu/CSS113-Graph-Project/pull/10)
 - Dense graph อาจมี native aliasing และซ่อน weight labels บางส่วน Inspector อ่านค่า edge ที่ซ่อนได้ ใช้ scroll หรือ Fit-to-view เมื่อต้องการพื้นที่เพิ่มบนหน้าต่างขนาดเล็กหรือกราฟหนาแน่น
 - Native Visual Acceptance ใช้ Windows ส่วนผล Linux ที่รายงานใช้ Xvfb ตามรายละเอียดใน [Test Results](TEST_RESULTS.md#reported-pre-merge-linux-verification)
 - การแปลงน้ำหนักจำนวนเต็มที่มีจำนวนหลักสูงมากเป็นข้อความอาจชน Python integer-to-string limit CLI และ GUI แสดง error และรองรับการรันต่อ [Python 3.13 — Integer string conversion](https://docs.python.org/3.13/library/stdtypes.html#integer-string-conversion-length-limitation)

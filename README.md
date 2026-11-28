@@ -4,14 +4,21 @@
 
 ## เริ่มใช้งาน
 
-ติดตั้ง Python **3.13** แล้วรับไฟล์ Repository ผ่าน Git หรือแตก ZIP ที่ทีมจัดส่ง เปิด Terminal ที่โฟลเดอร์ซึ่งมี `src/`, `tests/` และ `test_data/` จากนั้นรันคำสั่งต่อไปนี้
+ติดตั้ง Python **3.13** หากบัญชี GitHub มีสิทธิ์เข้าถึง Repository ให้ clone และเปิดโฟลเดอร์โครงการด้วยคำสั่งนี้
+
+```bash
+git clone https://github.com/souruuu/CSS113-Graph-Project.git
+cd CSS113-Graph-Project
+```
+
+หากได้รับ ZIP จากทีม ให้แตกไฟล์แล้วเปิด Terminal ในโฟลเดอร์ที่มี `src/`, `tests/` และ `test_data/` จากนั้นตรวจเวอร์ชัน Python และลองรัน CLI
 
 ```bash
 python --version
 python -m src.main test_data/sample.txt
 ```
 
-CLI ใช้ Python Standard Library และเปิดได้โดยไม่ต้องใช้ GUI ส่วน GUI ต้องมี Tkinter/Tcl/Tk และ desktop display เลือก Python ที่มี Tkinter แล้วตรวจด้วยคำสั่งด้านล่าง `python -m tkinter` ควรเปิดหน้าต่างทดสอบและแสดงเวอร์ชัน Tcl/Tk ให้ปิดหน้าต่างนั้นก่อนรันโปรแกรม ไม่มี Third-party Python Packages ที่ต้องติดตั้ง [Python 3.13 — Tkinter](https://docs.python.org/3.13/library/tkinter.html)
+CLI ใช้ Python Standard Library และรันได้บน Terminal ส่วน GUI ต้องมี Tkinter/Tcl/Tk และเปิดหน้าต่างเดสก์ท็อปได้ ใช้ `python -m tkinter` เพื่อตรวจว่าเปิดหน้าต่างทดสอบได้และดูเวอร์ชัน Tcl/Tk ปิดหน้าต่างนั้นก่อนเปิด GUI ของโครงการ ทั้งสองแบบใช้เฉพาะไลบรารีมาตรฐานของ Python [Python 3.13 — Tkinter](https://docs.python.org/3.13/library/tkinter.html)
 
 ```bash
 python -m tkinter
@@ -33,7 +40,9 @@ python -m src.gui test_data/sample.txt
 3 4 2
 ```
 
-โปรแกรมข้ามบรรทัดว่างและตรวจจำนวน records, Vertex ID, self-loop และคู่เส้นเชื่อมซ้ำทั้งสองทิศทาง รองรับน้ำหนักศูนย์และติดลบ โดย Dijkstra ปฏิเสธกราฟที่มีเส้นเชื่อมติดลบ สำหรับกราฟไม่เชื่อมต่อ DFS/BFS สำรวจ component ของจุดเริ่มต้น Dijkstra รายงานเมื่อไปไม่ถึงปลายทาง และ Prim/Kruskal คืน **Minimum Spanning Forest (MSF)** ครบทุก component รวมจุดยอดโดดเดี่ยว
+โปรแกรมข้ามบรรทัดว่างและตรวจจำนวนเส้นเชื่อม ช่วง Vertex ID, self-loop และคู่เส้นเชื่อมซ้ำทั้งสองทิศทาง ไฟล์รองรับน้ำหนักศูนย์และติดลบ ส่วน Dijkstra ปฏิเสธกราฟที่มีเส้นเชื่อมติดลบ
+
+สำหรับกราฟเชื่อมต่อ Prim และ Kruskal คืน **Minimum Spanning Tree (MST)** หากกราฟไม่เชื่อมต่อ จะคืน **Minimum Spanning Forest (MSF)** ซึ่งรวมต้นไม้ของแต่ละคอมโพเนนต์และจุดยอดโดดเดี่ยว ในกราฟไม่เชื่อมต่อ DFS/BFS สำรวจเฉพาะคอมโพเนนต์ของจุดเริ่มต้น ส่วน Dijkstra รายงานเมื่อไปไม่ถึงปลายทาง
 
 ## CLI and GUI
 
@@ -69,8 +78,8 @@ python -B -m unittest discover -s tests -v
 
 ## Team and References
 
-Member 1 ดูแล Graph Core, Loader, DFS/BFS และ GUI Redesign เบสดูแล Prim, Kruskal และ DSU คิวดูแล Dijkstra, CLI, Formatter, Integration และ GUI รุ่นแรก ดู PR, commit และ review ที่เกี่ยวข้องใน [Contribution Log](docs/CONTRIBUTION_LOG.md)
+เนส (Nes, `souruuu`) ออกแบบระบบ พัฒนา Graph Core, Loader และ DFS/BFS แก้และปรับ GUI และทดสอบระบบรวม เบส (Base, `RUGUMI`) พัฒนา Prim, Kruskal และ DSU คิว (Q, `acacex`) พัฒนา Dijkstra, CLI, การจัดรูปแบบผล เชื่อมอัลกอริทึมกับ CLI และพัฒนา GUI รุ่นแรก [Contribution Log](docs/CONTRIBUTION_LOG.md)
 
 ข้อกำหนดอ้างอิง `CSS113_Graph_Project.pdf` เอกสารโจทย์สองหน้าของรายวิชา ส่วนเอกสาร Python ใช้ประกอบคำอธิบายเครื่องมือมาตรฐานใน Repository นี้ [Heap queue](https://docs.python.org/3.13/library/heapq.html) · [Deque](https://docs.python.org/3.13/library/collections.html#collections.deque) · [Tkinter](https://docs.python.org/3.13/library/tkinter.html)
 
-โครงการใช้ ChatGPT และ Codex ช่วยวางแผน ออกแบบ เขียนและตรวจโค้ด แก้ปัญหา พัฒนาเทสต์ และตรวจผลการรัน รายละเอียดตามหลักฐานอยู่ใน [AI Assistance](docs/CONTRIBUTION_LOG.md#ai-assistance)
+เนสใช้ ChatGPT และ Codex ช่วยวางแผน ออกแบบ เขียนและตรวจโค้ด แก้ปัญหา ทดสอบระบบ และจัดทำเอกสาร [AI Assistance](docs/CONTRIBUTION_LOG.md#ai-assistance)
