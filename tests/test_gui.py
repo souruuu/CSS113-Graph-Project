@@ -19,7 +19,14 @@ from src.prim import prim
 try:
     import tkinter as tk
 except ImportError as exc:
-    if exc.name not in ("tkinter", "_tkinter"):
+    # Some Linux builds re-raise ImportError without the missing module's name.
+    original = exc.__cause__ or exc.__context__
+    wrapped_missing_extension = (
+        exc.name is None
+        and isinstance(original, ModuleNotFoundError)
+        and original.name == "_tkinter"
+    )
+    if exc.name not in ("tkinter", "_tkinter") and not wrapped_missing_extension:
         raise
     tk = None
 else:
@@ -624,6 +631,44 @@ class GraphWindowTests(unittest.TestCase):
 
 
 class GuiEnvironmentTests(unittest.TestCase):
+    def test_wrapped_missing_extension_skips_widget_tests(self):
+        native_import = builtins.__import__
+
+        def import_with_wrapped_error(name, *args, **kwargs):
+            if name == "tkinter":
+                try:
+                    raise ModuleNotFoundError("No module named '_tkinter'", name="_tkinter")
+                except ModuleNotFoundError as exc:
+                    raise ImportError(f"{exc}, please install the python3-tk package")
+            return native_import(name, *args, **kwargs)
+
+        with patch("builtins.__import__", side_effect=import_with_wrapped_error):
+            widget_tests = runpy.run_path(__file__)["GraphWindowTests"]
+            result = widget_tests("test_startup_uses_sample_and_valid_vertex_defaults").run()
+        self.assertTrue(result.wasSuccessful())
+        self.assertEqual(len(result.skipped), 1)
+        self.assertIn("Tkinter", result.skipped[0][1])
+
+    def test_unrelated_import_errors_surface(self):
+        native_import = builtins.__import__
+        for failing_import, error in (
+            ("tkinter", ImportError("Tkinter initialization failed")),
+            ("tkinter", ModuleNotFoundError("No module named 'dependency'", name="dependency")),
+            ("src", ImportError("GUI import failed", name="_tkinter")),
+        ):
+            def import_with_error(name, *args, **kwargs):
+                if name == failing_import:
+                    raise error
+                if name == "tkinter":
+                    return Mock()
+                return native_import(name, *args, **kwargs)
+
+            with self.subTest(failing_import=failing_import, error=error), \
+                    patch("builtins.__import__", side_effect=import_with_error):
+                with self.assertRaises(ImportError) as caught:
+                    runpy.run_path(__file__)
+                self.assertIs(caught.exception, error)
+
     def test_missing_tkinter_or_extension_skips_widget_tests(self):
         for name in ("tkinter", "_tkinter"):
             with self.subTest(name=name), patch.dict(sys.modules):
