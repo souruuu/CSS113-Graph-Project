@@ -2,763 +2,524 @@
 
 import argparse
 import ctypes
-import math
-import struct
-import zlib
-from functools import lru_cache
-import sys
-import time
-import tkinter as tk
 from pathlib import Path
+import re
+import sys
+import tkinter as tk
 from tkinter import filedialog, ttk
-from tkinter.font import Font
 
 from src.dijkstra import dijkstra
 from src.display import format_result
 from src.graph import load_graph
+from src.gui_view import (ACCENT, BORDER, EDGE, ERROR, ERROR_BG, ERROR_BORDER, MUTED, RAIL, SHELL,
+                          SPACE_XS, SPACE_SM, SPACE_MD, SPACE_LG, SURFACE, GraphScene,
+                          ReadOnlyText, configure_styles, line_icon)
 from src.kruskal import kruskal
 from src.prim import prim
 from src.traversal import bfs, dfs
 
-
-BG, PAPER, BORDER = "#EEF4FB", "#FFFFFF", "#CBD5E1"
-SURFACE, ICE, MINT = "#F8FAFC", "#DCEBFA", "#E0F5F0"
-INK, MUTED, OUTLINE = "#0F172A", "#64748B", "#334155"
-ACCENT, BLUE, START, END = "#0284C7", "#0EA5E9", "#10B981", "#F43F5E"
-SIDEBAR, GLASS = "#E6F1FB", "#F9FCFF"
-SKY_GLOW = ("#C7E9FB", "#67C7F9", "#29A8F5")
-PATH_GLOW = ("#BDF4DF", "#5EE2B3", "#22C58E")
-FRAME_MS, FRAMES_PER_EDGE = 8, 15
-GLOW_WIDTHS = (15, 8, 3.5)
-PULSE_FRAMES = 7
-NODE_RADIUS = 23
-UI, MONO = "Segoe UI", "Consolas"
 FIXTURES = Path(__file__).resolve().parents[1] / "test_data"
+EXAMPLES = {"Sample": "sample", "Disconnected": "disconnected", "Negative weights": "negative",
+            "Equal weights": "tie", "Zero weights": "zero_weight", "Single vertex": "single_vertex"}
 ALGORITHMS = {"DFS": dfs, "BFS": bfs, "Dijkstra": dijkstra, "Prim": prim, "Kruskal": kruskal}
-INSPECT_HINT = "Point to a vertex to inspect its neighbors."
+DESCRIPTIONS = {"DFS": "Depth-first search", "BFS": "Breadth-first search", "Dijkstra": "Shortest path",
+                "Prim": "Minimum spanning tree", "Kruskal": "Minimum spanning tree"}
+INSPECT_HINT = "Point at a node or edge, or enter a vertex ID or edge (e.g. 0-1)."
+PARAMETERS_CHANGED = "Parameters changed. Run the algorithm to calculate a new result."
 
 
-def node_positions(count, width, height):
-    """Allocate vertices to rings in proportion to each ring's circumference."""
-    cx, cy = width / 2, height / 2
-    if count == 1:
-        return [(cx, cy)]
-    radius = max(1, min(cx, cy) - 48)
-    rings = 1
-    while count > 6 * rings * (rings + 1):
-        rings += 1
-    points = []
-    for ring in range(1, rings + 1):
-        through_ring = round(count * ring * (ring + 1) / (rings * (rings + 1)))
-        size = through_ring - len(points)
-        for slot in range(size):
-            angle = math.tau * (slot + (0.5 if ring % 2 == 0 else 0)) / size - math.pi / 2
-            points.append((cx + radius * ring / rings * math.cos(angle),
-                           cy + radius * ring / rings * math.sin(angle)))
-    return points
-
-
-def rgba_png(width, height, rows):
-    """Encode unfiltered RGBA scanlines for Tk's built-in PNG decoder."""
-    def chunk(kind, data):
-        return (struct.pack(">I", len(data)) + kind + data
-                + struct.pack(">I", zlib.crc32(kind + data)))
-    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
-    pixels = zlib.compress(b"".join(b"\0" + row for row in rows), 2)
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", pixels) + chunk(b"IEND", b"")
-
-
-@lru_cache(maxsize=8)
-def orb_png(face_hex, halo_hex, kind="node"):
-    """Box-filter four premultiplied RGBA samples per output pixel."""
-    size = 28 if kind == "comet" else 74
-    face = bytes.fromhex(face_hex[1:])
-    halo = bytes.fromhex(halo_hex[1:])
-
-    def sample(x, y):
-        r = math.hypot(x, y)
-        if kind == "comet":
-            light = math.exp(-(r/4)**2)
-            return [c+(255-c)*light for c in halo], math.exp(-(r/7)**2)
-        if kind == "halo":
-            return halo, .68*math.exp(-((r-28)/4)**2)
-        if r > NODE_RADIUS:
-            return halo, .53*math.exp(-((r-NODE_RADIUS)/6)**2)
-        crescent = math.exp(-((r-20.5)/1.2)**2) * max(0, -(x+y)/30)
-        sheen = min(1, crescent + .32*math.exp(-((x+6)**2+(y+10)**2)/160))
-        return [c+(255-c)*sheen for c in face], .98
-
-    rows = []
-    for y in range(size):
-        row = bytearray()
-        for x in range(size):
-            sums = [0., 0., 0.]
-            opacity = 0.
-            for dy in (.25, .75):
-                for dx in (.25, .75):
-                    rgb, alpha = sample(x+dx-size/2, y+dy-size/2)
-                    opacity += alpha
-                    for channel in range(3):
-                        sums[channel] += rgb[channel]*alpha
-            row.extend(round(c/opacity) if opacity else 0 for c in sums)
-            row.append(round(255*opacity/4))
-        rows.append(row)
-    return rgba_png(size, size, rows)
-
-
-def spring(t):
-    return 1.0 if t >= 1 else 1.0 - math.exp(-8.5*t)*math.cos(13.5*t)
-
-
-@lru_cache(maxsize=24)
-def blue_pill_png(width, height, pressed, selector):
-    radius = height/2-3
-    rows = []
-    for y in range(height):
-        t = y / height
-        color = bytes(round((a+(b-a)*t)*(.82 if pressed else 1))
-                      for a, b in zip((29,155,240) if selector else (14,165,233), (2,132,199)))
-        row = bytearray()
-        for x in range(width):
-            dx = max(height/2-x-.5, x+.5-width+height/2, 0)
-            distance = math.hypot(dx, y+.5-height/2) - radius
-            face = max(0, min(1, .5-distance))
-            glow = .47*math.exp(-(max(0, distance)/2)**2)
-            alpha = face + (1-face)*glow
-            row.extend(round((c*face + g*(1-face)*glow)/alpha) if alpha else 0
-                       for c, g in zip(color, (186,230,253)))
-            row.append(round(255*alpha))
-        rows.append(row)
-    return rgba_png(width, height, rows)
-
-
-@lru_cache(maxsize=8)
-def card_template(radius):
-    """Rasterize a refracting rim and three offset shadows around a glass face."""
-    pad = 10
-    edge = pad+radius+6
-    width = height = edge*2+17
-    layers = ((6, 5, (229,239,249)), (4, 4, (220,233,246)), (2, 3, (210,226,242)))
-
-    def pixel(x, y):
-        dx = max(pad+radius-x, x-(width-pad-radius), 0)
-        def distance(py):
-            dy = max(pad+radius-py, py-(height-pad-radius), 0)
-            return math.hypot(dx, dy)-radius
-        d = distance(y)
-        rgb = [0., 0., 0.]
-        alpha = 0.
-        for drop, spread, color in layers:
-            a = .46 * math.exp(-(max(0, distance(y-drop))/spread)**2)
-            alpha = a+(1-a)*alpha
-            rgb = [c*a+v*(1-a) for c,v in zip(color,rgb)]
-        coverage = max(0, min(1, .5-d))
-        rim = math.exp(-((d+.65)/.9)**2)
-        shade = (x/width + y/height)/2
-        gloss = .6*max(0, 1-2*y/height)**2
-        face = .93*coverage
-        for i, (base, blue) in enumerate(zip((249,252,255), (184,220,250))):
-            tint = base+(255-base)*gloss
-            refracted = tint*(1-rim) + (255+(blue-255)*shade)*rim
-            rgb[i] = refracted*face + (1-face)*rgb[i]
-        alpha = face+(1-face)*alpha
-        if alpha < .002:
-            return bytes(4)
-        return bytes([round(c/alpha) for c in rgb]+[round(255*alpha)])
-
-    rows = []
-    for y in range(height):
-        left = b"".join(pixel(x+.5, y+.5) for x in range(edge))
-        right = b"".join(pixel(x+.5, y+.5) for x in range(width-edge,width))
-        rows.append(left + pixel(width/2, y+.5)*(width-2*edge) + right)
-    return rows
-
-
-@lru_cache(maxsize=8)
-def card_png(width, height, radius=24):
-    # Preserve the rasterized corners at native resolution on resize.
-    template = card_template(radius)
-    edge = radius + 16
-    side = min(edge, width//2)
-    top = min(edge, height//2)
-    strips = [row[:4*side] + row[4*edge:4*edge+4]*(width-2*side) + row[-4*side:]
-              for row in template]
-    rows = []
-    for y in range(height):
-        if y < top:
-            source = y
-        elif y >= height-top:
-            source = len(strips)-(height-y)
-        else:
-            source = edge + 16*(y-top)//max(1, height-2*top)
-        rows.append(strips[source])
-    return rgba_png(width, height, rows)
-
-
-def ambient_image(master):
-    """Sample a low-contrast light field once; resize the image only on layout."""
-    w, h = 96, 64
-    colors = ((205, 229, 250), (234, 244, 253), (214, 243, 238))
-    pixels = bytearray()
-    for row in range(h):
-        y = row / (h-1)
-        for col in range(w):
-            x = col / (w-1)
-            t = 1.4*x + 0.6*y
-            a, b = colors[:2] if t < 1 else colors[1:]
-            blend = min(t, 1) if t < 1 else t-1
-            cloud = 0.7*math.exp(-14*((x-.25)**2 + (y-.23)**2)) + 0.3*math.exp(-22*((x-.86)**2 + (y-.7)**2))
-            for low, high in zip(a, b):
-                base = low + (high-low)*blend
-                pixels.append(round(base + (255-base)*cloud))
-            pixels.append(255)
-    rows = (pixels[i:i+w*4] for i in range(0, len(pixels), w*4))
-    return tk.PhotoImage(master=master, data=rgba_png(w, h, rows))
-
-
-def rounded_rect(canvas, box, radius, **options):
-    left, top, right, bottom = box
-    points = []
-    for x, y, start in ((right-radius, top+radius, -90), (right-radius, bottom-radius, 0),
-                        (left+radius, bottom-radius, 90), (left+radius, top+radius, 180)):
-        for angle in range(start, start+91, 15):
-            a = math.radians(angle)
-            points.extend((x+radius*math.cos(a), y+radius*math.sin(a)))
-    return canvas.create_polygon(points, **options)
-
-
-def label(parent, text="", *, font=(UI, 10), color=INK, **options):
-    return tk.Label(parent, text=text, font=font, fg=color, bg=parent["bg"],
-                    anchor="w", padx=0, pady=0, **options)
-
-
-def capsule(canvas, box, fill, outline="", tags=()):
-    left, top, right, bottom = box
-    radius = min(bottom - top, right - left) / 2
-    return rounded_rect(canvas, box, radius, fill=fill, outline=outline, tags=tags)
-
-
-
-class Pill(tk.Canvas):
-    """A focusable canvas button used for commands, samples and segments."""
-    def __init__(self, parent, title, command, *, primary=False, width=88, height=32):
-        super().__init__(parent, width=width, height=height, bg=parent["bg"],
-                         bd=0, relief="flat", highlightthickness=0, takefocus=True)
-        self.title, self.command = title, command
-        self.font = Font(self, family=UI, size=10)
-        self.configure(width=max(width, self.font.measure(title) + 36),
-                       height=max(height, self.font.metrics("linespace") + 8))
-        self.primary = primary
-        self.enabled = True
-        self.hover = False
-        self.slider = None
-        self.rebound_job = None
-        self.depth = 0.0
-        self.hover_job = None
-        self.tint = 0.0
-        self.bind("<Destroy>", lambda event: self.stop_motion())
-        self.bind("<Configure>", self.paint)
-        self.bind("<FocusIn>", self.paint)
-        self.bind("<FocusOut>", self.paint)
-        self.bind("<Enter>", lambda event: self.set_hover(True))
-        self.bind("<Leave>", lambda event: self.set_hover(False))
-        self.pressed = False
-        self.bind("<ButtonPress-1>", self._press)
-        self.bind("<ButtonRelease-1>", self._release)
-        self.bind("<space>", self._click)
-        self.set_enabled(True)
-
-    def _press(self, event):
-        if self.enabled:
-            self.focus_set()
-            self.stop_rebound()
-            self.depth = 1.5
-            self.pressed = True
-            self.paint()
-        return "break"
-
-    def _release(self, event):
-        armed = self.pressed
-        self.pressed = False
-        self.paint()
-        if armed and 0 <= event.x < self.winfo_width() and 0 <= event.y < self.winfo_height():
-            self.invoke()
-        if armed:
-            self.rebound()
-        return "break"
-
-    def _click(self, event):
-        if self.enabled:
-            self.focus_set()
-            self.invoke()
-        return "break"
-
-    def invoke(self):
-        if self.enabled:
-            self.command()
-
-    def set_enabled(self, enabled):
-        self.enabled = enabled
-        self.configure(cursor="hand2" if enabled else "", takefocus=enabled)
-        self.paint()
-
-    def set_hover(self, inside):
-        self.hover = inside
-        self.stop_hover()
-        start = time.perf_counter()
-        initial = self.tint
-
-        def fade():
-            fraction = min(1, (time.perf_counter() - start) / .09)
-            self.tint = initial + (int(inside) - initial) * fraction
-            self.paint()
-            self.hover_job = self.after(FRAME_MS, fade) if fraction < 1 else None
-
-        fade()
-
-    def stop_hover(self):
-        if self.hover_job is not None:
-            self.after_cancel(self.hover_job)
-            self.hover_job = None
-
-    def stop_rebound(self):
-        if self.rebound_job is not None:
-            self.after_cancel(self.rebound_job)
-            self.rebound_job = None
-        self.depth = 0
-
-    def stop_motion(self):
-        self.stop_hover()
-        self.stop_rebound()
-        self.tint = float(self.hover)
-
-    def rebound(self):
-        began = time.perf_counter()
-        def tick():
-            t = (time.perf_counter()-began)/.22
-            self.depth = 1.5*(1-spring(t))
-            self.paint()
-            self.rebound_job = self.after(FRAME_MS, tick) if t < 1 else None
-        tick()
-
-    def paint(self, event=None):
-        self.delete("all")
-        w = max(self.winfo_width(), 2)
-        h = max(self.winfo_height(), 2)
-        if w < 8 or h < 8:
-            return
-        active = self.primary and self.slider is None
-        fill = ACCENT if active else PAPER
-        hover_color = "#0989CF" if active else "#DDECFA"
-        if self.tint and self.enabled:
-            channels = []
-            for pos in (1, 3, 5):
-                a = int(fill[pos:pos+2], 16)
-                b = int(hover_color[pos:pos+2], 16)
-                channels.append(round(a + (b-a)*self.tint))
-            fill = "#%02x%02x%02x" % tuple(channels)
-        if not self.enabled:
-            fill = SURFACE
-        focused = self.focus_get() is self
-        inset = 2
-        capsule(self, (1, 3, w-1, h), "#BAE6FD" if active else "#D5E4F1")
-        if active and self.enabled:
-            capsule(self, (0, 0, w, h), "#D9F3FF")
-            capsule(self, (1, 1, w-1, h-1), "#A5DFFA")
-            inset = 3
-        shift = self.depth
-        if self.pressed:
-            fill = "#075985" if self.primary else "#CBE5F8"
-        rim = ACCENT if focused else (PAPER if self.hover and self.enabled else "")
-        capsule(self, (inset+shift, inset+shift, w-inset-shift, h-inset), fill, rim)
-        if (active and self.enabled) or self.slider is not None:
-            shrink = 3 if self.pressed else 0
-            key = (w-shrink, h-shrink, self.pressed, self.title in ALGORITHMS)
-            if getattr(self, "_gradient_key", None) != key:
-                self.gradient = tk.PhotoImage(master=self, data=blue_pill_png(*key))
-                self._gradient_key = key
-            dx, dy = self.slider or (0, 0)
-            self.create_image(dx+shrink/2, dy+shift, anchor="nw", image=self.gradient)
-            active = abs(dx) < w/2 and abs(dy) < h/2
-        text = (PAPER if active else INK) if self.enabled else MUTED
-        self.font.configure(weight="bold" if self.primary else "normal")
-        self.create_text(w/2, h/2+shift, text=self.title, fill=text, font=self.font)
+def _canonical(u, v):
+    return min(u, v), max(u, v)
 
 
 class GraphWindow:
+    """Coordinate the current graph, form, result and display jobs."""
+
     def __init__(self, root, path=None):
         self.root = root
         self.graph = None
+        self.active_path = None
         self.result = {}
         self.arguments = {}
-        self.weights = []
         self.route = []
-        self.frame = 0
-        self.slide_job = None
-        self.slide_position = None
         self.animation_job = None
-        self.fine_timer = False
-        self.popup = None
-        self.hover_target = None
-        self.distances = {}
-        self.node_items = {}
-        self.badges = {}
         self.copy_timer = None
-        self.resize_job = None
-        self.algorithm = tk.StringVar(root, "Dijkstra")
+        self.frame = 0
+        self.highlighting = False
+        self._updating_inputs = False
+        self._selected = "Dijkstra"
+        self._final_vertices = ()
+        self._edge_weights = {}
+        self._pinned_target = None
+        self.algorithm = tk.StringVar(root, self._selected)
         self.start = tk.StringVar(root, "0")
         self.end = tk.StringVar(root, "0")
         self.source = tk.StringVar(root, "No file loaded")
-        self.summary = tk.StringVar(root)
-        self.hint = tk.StringVar(root)
+        self.file_details = tk.StringVar(root, "Choose a graph file")
+        self.example = tk.StringVar(root)
+        self.summary = tk.StringVar(root, "No graph loaded")
+        self.hint = tk.StringVar(root, "Open a graph to enable calculation.")
         self.status = tk.StringVar(root)
         self.error = tk.StringVar(root)
-        root.title("Graph Algorithm Visualizer")
-        try:
-            root.attributes("-alpha", 1.0)
-        except tk.TclError:
-            pass
-        root.configure(bg=BG)
+        self.field_error = tk.StringVar(root)
+        self.legend = tk.StringVar(root)
+        self.result_status = tk.StringVar(root, "Load a graph to get started.")
+        self.raw_expanded = True
+        self._raw_preference = None
+        self.query = tk.StringVar(root)
+        self.ui, self.mono = configure_styles(root)
+        root.title("Graph Visualizer")
         root.minsize(860, 580)
         root.geometry("1060x740")
-        style = ttk.Style(root)
-        style.theme_use("clam")
-        style.configure("TSeparator", background=BORDER)
-        style.configure("Vertical.TScrollbar", background=BORDER, troughcolor=SURFACE,
-                        bordercolor=PAPER, arrowcolor=MUTED, width=12)
-        page = self.backdrop = tk.Canvas(root, bg=BG, highlightthickness=0)
-        page.pack(fill="both", expand=True)
-        self.ambient = ambient_image(page)
-        self.background_id = page.create_image(0, 0, anchor="nw")
-        self.panels = []
-        self.cards = []
-        self.layout_job = None
-        self.buttons = []
-        self.orbs = {name: tk.PhotoImage(master=root, data=orb_png(face, halo, kind))
-                     for name, face, halo, kind in (
-                         ("Unvisited", "#DCE8F5", "#B9D2E7", "node"),
-                         ("Start", "#B9F0D8", "#34D399", "node"),
-                         ("End", "#FBC7CE", "#FB7185", "node"),
-                         ("Visited", "#C9E4FA", "#38BDF8", "node"),
-                         ("halo", PAPER, BLUE, "halo"), ("comet", PAPER, "#67D9FA", "comet"))}
-        self.tip_image = tk.PhotoImage(master=root, data=card_png(220, 58, 14))
-        self.banner = tk.Label(page, textvariable=self.error, bg="#FEF2F2", fg="#991B1B",
-                               highlightbackground="#FCA5A5", highlightthickness=1,
-                               font=(UI, 10), anchor="w", justify="left", wraplength=700,
-                               padx=12, pady=6)
-        self.banner_id = page.create_window(0, 0, anchor="nw", window=self.banner, state="hidden")
-        self._sidebar(page)
-        self._workspace(page)
-        page.bind("<Configure>", self._queue_layout)
-        self._selection_changed()
-        self.return_binding = root.bind("<Return>", self._return_key, add=True)
-        self.escape_binding = root.bind("<Escape>", lambda event: self.finish_animation(), add=True)
-        page.bind("<Destroy>", self._destroy)
+        root.configure(bg=SURFACE)
+        self._build()
+        self._edit_traces = [
+            (var, var.trace_add("write", lambda *_, key=key: self._argument_changed(key)))
+            for key, var in (("start", self.start), ("end", self.end))
+        ]
+        self._escape_binding = root.bind("<Escape>", self._escape, add=True)
+        self.page.bind("<Destroy>", self._destroy)
+        self.select(self._selected)
         if path is None and (FIXTURES / "sample.txt").is_file():
             path = FIXTURES / "sample.txt"
-        if path is not None:
-            self.load_file(path)
-            if self.graph is not None:
-                self.run()
+        if path is not None and self.load_file(path):
+            self.run()
 
-    def _queue_layout(self, event):
-        if self.layout_job is not None:
-            self.root.after_cancel(self.layout_job)
-        self.layout_job = self.root.after_idle(self._layout)
+    def _build(self):
+        page = self.page = ttk.Frame(self.root)
+        page.pack(fill="both", expand=True)
+        page.columnconfigure(0, weight=1)
+        page.rowconfigure(2, weight=1)
+        header = ttk.Frame(page, padding=(SPACE_LG, 5))
+        header.grid(row=0, sticky="ew")
+        header.columnconfigure(1, weight=1)
+        line_icon(header, "graph").grid(row=0, column=0, rowspan=2, padx=(0, SPACE_SM))
+        ttk.Label(header, text="Graph Visualizer", style="Title.TLabel").grid(row=0, column=1, sticky="w")
+        ttk.Label(header, text="CSS113 · Data Structures & Algorithms", style="HeaderMeta.TLabel").grid(
+            row=1, column=1, sticky="w")
+        ttk.Label(header, textvariable=self.summary).grid(row=0, column=2, sticky="se")
+        self.graph_kind = ttk.Label(header, style="HeaderMeta.TLabel")
+        self.graph_kind.grid(row=1, column=2, sticky="ne")
 
-    def _panel(self):
-        inner = tk.Frame(self.backdrop, bg=GLASS, bd=0)
-        self.cards.append((self.backdrop.create_image(0, 0, anchor="nw"), None))
-        self.panels.append(self.backdrop.create_window(0, 0, anchor="nw", window=inner))
-        return inner
+        self.banner = ReadOnlyText(page, height=2, face=(self.ui, 10), foreground=ERROR,
+                                   background=ERROR_BG, focus=True, border=ERROR_BORDER, mark="!")
+        self.banner.grid(row=1, column=0, sticky="ew", padx=SPACE_MD, pady=(SPACE_XS, 0))
+        self.banner.grid_remove()
+        body = tk.Frame(page, bg=BORDER, borderwidth=0)
+        body.grid(row=2, column=0, sticky="nsew")
+        body.columnconfigure(2, weight=1)
+        body.rowconfigure(0, weight=1)
+        self._build_sidebar(body)
+        self._build_workspace(body)
 
-    def _layout(self, event=None):
-        if self.layout_job is not None:
-            self.root.after_cancel(self.layout_job)
-            self.layout_job = None
-        page = self.backdrop
-        w, h = page.winfo_width(), page.winfo_height()
-        if min(w, h) < 100:
-            return
-        zoom = (math.ceil(w/self.ambient.width()), math.ceil(h/self.ambient.height()))
-        if zoom != getattr(self, "_zoom", None):
-            self._zoom = zoom
-            self.wallpaper = self.ambient.zoom(*zoom)
-            page.itemconfigure(self.background_id, image=self.wallpaper)
-        margin, gap = 16, 14
-        top = margin
-        if self.error.get():
-            page.itemconfigure(self.banner_id, width=w-2*margin)
-            page.coords(self.banner_id, margin, margin)
-            top += self.banner.winfo_reqheight() + 8
-        left = max(285, self.sidebar_width) + gap
-        page.coords(self.sidebar_id, 0, top-margin)
-        page.itemconfigure(self.sidebar_id, width=left-gap, height=h-top+margin)
-        page.coords(self.seam, left-gap, 0, left-gap, h)
-        split = top + round((h-margin-top-gap)*0.66)
-        boxes = [(left, top, w-margin, split),
-                 (left, split+gap, w-margin, h-margin)]
-        for i, (window, (x, y, r, b)) in enumerate(zip(self.panels, boxes)):
-            item, image = self.cards[i]
-            width, height = max(2, r-x+20), max(2, b-y+20)
-            if image is None or (image.width(), image.height()) != (width, height):
-                image = tk.PhotoImage(master=page, data=card_png(width, height))
-                self.cards[i] = item, image
-                page.itemconfigure(item, image=image)
-            page.coords(item, x-10, y-10)
-            page.coords(window, x+12, y+12)
-            page.itemconfigure(window, width=max(1,r-x-24), height=max(1,b-y-24))
-        page.tag_lower(self.background_id)
+    def _build_sidebar(self, parent):
+        side = self.sidebar = ttk.Frame(parent, style="Rail.TFrame", padding=(SPACE_MD, SPACE_SM))
+        side.grid(row=0, column=0, sticky="nsew", pady=(1, 0))
+        tk.Frame(parent, bg=BORDER, width=1).grid(row=0, column=1, sticky="ns")
+        side.columnconfigure(0, weight=1)
+        side.rowconfigure(3, weight=1)
 
-    def _sidebar(self, page):
-        side = tk.Frame(page, bg=SIDEBAR, padx=10, pady=16)
-        self.sidebar_id = page.create_window(0, 0, anchor="nw", window=side)
-        self.seam = page.create_line(0, 0, 0, 1, fill=PAPER)
-        viewport = tk.Canvas(side, bg=SIDEBAR, width=1, highlightthickness=0)
-        viewport.pack(side="left", fill="both", expand=True)
-        scroll = ttk.Scrollbar(side, command=viewport.yview)
-        viewport.configure(yscrollcommand=scroll.set, yscrollincrement=16)
-        body = tk.Frame(viewport, bg=SIDEBAR, padx=5, pady=4)
-        content = viewport.create_window(0, 0, anchor="nw", window=body)
+        # Only the bounded controls viewport scrolls. The action row is fixed.
+        self.side_viewport = tk.Canvas(side, width=220, height=1, highlightthickness=0, bg=RAIL)
+        self.side_viewport.grid(row=0, column=0, sticky="nsew")
+        self.side_scroll = ttk.Scrollbar(side, orient="vertical", command=self.side_viewport.yview)
+        self.side_viewport.configure(yscrollcommand=self.side_scroll.set)
+        gutter = self.side_scroll.winfo_reqwidth()
+        side.columnconfigure(1, minsize=gutter)
+        controls = ttk.Frame(self.side_viewport, style="Rail.TFrame", padding=(0, 0, SPACE_XS, 0))
+        self.side_content = self.side_viewport.create_window(0, 0, anchor="nw", window=controls)
+        self.controls = controls
+        self.side_viewport.bind("<Configure>", self._fit_controls)
+        controls.bind("<Configure>", self._fit_controls)
+        side.bind("<Configure>", self._fit_controls)
+        controls.columnconfigure(0, weight=1)
+        ttk.Label(controls, text="Graph source", style="RailSection.TLabel").grid(row=0, sticky="w")
+        card = tk.Frame(controls, bg=SURFACE, highlightthickness=1, highlightbackground=BORDER,
+                        padx=SPACE_SM, pady=SPACE_XS)
+        card.grid(row=1, sticky="ew", pady=SPACE_XS)
+        card.columnconfigure(1, weight=1)
+        line_icon(card, "file").grid(row=0, column=0, rowspan=2, padx=(0, SPACE_XS))
+        self.filename = ReadOnlyText(card, height=1, face=(self.ui, 10, "bold"), focus=True,
+                                     gutter="TFrame", border=SURFACE, wrap="char", pad=(1, 0))
+        self.filename.grid(row=0, column=1, sticky="ew")
+        self.filename.set(self.source.get())
+        ttk.Label(card, textvariable=self.file_details, style="HeaderMeta.TLabel").grid(row=1, column=1, sticky="w")
+        self.browse_button = ttk.Button(controls, text="Open graph file…", command=self.browse)
+        self.browse_button.grid(row=2, sticky="ew")
+        values = [label for label, stem in EXAMPLES.items() if (FIXTURES / (stem + ".txt")).is_file()]
+        self.examples = ttk.Combobox(controls, width=1, font=(self.ui, 10), state="readonly" if values else "disabled",
+                                     values=values, textvariable=self.example)
+        self.example.set("Example graphs")
+        self.examples.grid(row=3, sticky="ew", pady=(SPACE_XS, 0))
+        self.examples.bind("<<ComboboxSelected>>", self._pick_example)
+        tk.Frame(controls, height=1, bg=BORDER).grid(row=4, sticky="ew", pady=(6, 4))
 
-        def fit_controls(event):
-            width, height = viewport.winfo_width(), body.winfo_reqheight()
-            viewport.itemconfigure(content, width=width)
-            viewport.configure(scrollregion=(0, 0, width, height))
-            if height > viewport.winfo_height():
-                scroll.pack(side="right", fill="y")
-            else:
-                scroll.pack_forget()
-                viewport.yview_moveto(0)
-
-        viewport.bind("<Configure>", fit_controls)
-        body.bind("<Configure>", fit_controls)
-        body.columnconfigure(0, weight=1)
-        label(body, "1. Graph Source", font=(UI, 10, "bold")).grid(sticky="w", pady=(9, 3))
-        self.filename = tk.Canvas(body, bg=SIDEBAR, width=80, height=38, highlightthickness=0)
-        self.filename.grid(sticky="ew")
-        self.browse_button = self._button(self.filename, "Browse...", self.browse,
-                                          "Open a graph text file.", width=58, height=26)
-        self.browse_button.configure(bg=PAPER, width=self.browse_button.font.measure("Browse...")+14)
-        self.browse_button.place(relx=1, x=-10, rely=.5, anchor="e")
-        self.filename.bind("<Configure>", self._filename)
-        examples = tk.Frame(body, bg=SIDEBAR)
-        examples.grid(sticky="ew", pady=4)
-        examples.columnconfigure((0, 1, 2), weight=1)
-        fixtures = ("sample", "disconnected", "negative", "tie", "zero_weight", "single_vertex")
-        for i, stem in enumerate(fixtures):
-            path = FIXTURES / (stem + ".txt")
-            if path.is_file():
-                title = "Single" if stem == "single_vertex" else stem.replace("_", " ").capitalize()
-                chip = self._button(examples, title, lambda p=path: self.load_file(p),
-                                    f"Open {path.name}", width=36, height=27)
-                chip.font.configure(size=9)
-                chip.configure(width=chip.font.measure(title)+16)
-                chip.grid(row=i//3, column=i%3, sticky="ew")
-        self.sidebar_width = examples.winfo_reqwidth() + 32
-        self.badge = label(body, textvariable=self.summary, font=(MONO, 9), color=OUTLINE)
-        self.badge.configure(bg=SIDEBAR, fg="#38766E", padx=2, pady=2)
-        self.badge.grid(sticky="w")
-        section = label(body, "2. Algorithm & Parameters", font=(UI, 11, "bold"), justify="left")
-        section.grid(sticky="ew", pady=(18, 4))
-        section.bind("<Configure>", lambda event: section.configure(wraplength=event.width))
-        segments = tk.Frame(body, bg=SIDEBAR)
-        segments.grid(sticky="ew")
-        segments.columnconfigure((0, 1, 2), weight=1, uniform="algorithm")
+        ttk.Label(controls, text="Algorithm", style="RailSection.TLabel").grid(row=5, sticky="w", pady=(0, 2))
         self.radios = {}
-        for i, name in enumerate(ALGORITHMS):
-            button = self._button(segments, name, lambda n=name: self.select(n),
-                                  f"Select {name}.", width=42)
-            button.grid(row=i//3, column=i%3, sticky="ew", padx=1, pady=1)
+        for row, name in enumerate(ALGORITHMS, start=6):
+            button = ttk.Radiobutton(controls, text=name, value=name, variable=self.algorithm,
+                                     command=lambda name=name: self.select(name))
+            button.grid(row=row, sticky="ew")
             self.radios[name] = button
-        fields = tk.Frame(body, bg=SIDEBAR)
-        fields.grid(sticky="ew", pady=(10, 0))
-        fields.columnconfigure((0, 1), weight=1, uniform="vertex")
-        self.start_entry = self._input(fields, 0, "Start", self.start)
-        self.end_entry = self._input(fields, 1, "End", self.end)
-        label(body, textvariable=self.hint, font=(UI, 9), color=MUTED,
-              wraplength=265, justify="left").grid(sticky="w", pady=(4, 0))
-        label(body, "3. Run / Reset", font=(UI, 11, "bold")).grid(sticky="w", pady=(12, 0))
-        self.run_button = self._button(body, "Run Algorithm", self.run,
-                                       "Run the selected algorithm (Enter).", primary=True, height=40)
-        self.run_button.grid(sticky="ew", pady=(4, 5))
-        self.reset_button = self._button(body, "Reset Highlight", self.reset_highlight,
-                                         "Clear the graph highlights and keep the output.")
-        self.reset_button.grid(sticky="ew")
+        self.algorithm_note = ttk.Label(controls, style="RailMuted.TLabel")
+        self.algorithm_note.grid(row=11, sticky="w", padx=(SPACE_SM, 0))
+        tk.Frame(controls, height=1, bg=BORDER).grid(row=12, sticky="ew", pady=(6, 3))
+        ttk.Label(controls, text="Parameters", style="RailSection.TLabel").grid(row=13, sticky="w")
+        form = self.form = ttk.Frame(controls, style="Rail.TFrame")
+        form.grid(row=14, sticky="ew", pady=(2, 1))
+        form.columnconfigure((0, 1), weight=1, uniform="arguments")
+        self.start_label = ttk.Label(form, text="Source", style="RailMuted.TLabel")
+        self.start_label.grid(row=0, column=0, sticky="w")
+        self.end_label = ttk.Label(form, text="Destination", style="RailMuted.TLabel")
+        self.end_label.grid(row=0, column=1, sticky="w", padx=(SPACE_XS, 0))
+        self.start_entry = ttk.Entry(form, textvariable=self.start, width=3, font=(self.ui, 10))
+        self.start_entry.grid(row=1, column=0, sticky="ew")
+        self.end_entry = ttk.Entry(form, textvariable=self.end, width=3, font=(self.ui, 10))
+        self.end_entry.grid(row=1, column=1, sticky="ew", padx=(SPACE_XS, 0))
+        form.rowconfigure(0, minsize=self.start_label.winfo_reqheight())
+        form.rowconfigure(1, minsize=self.start_entry.winfo_reqheight())
+        self.no_parameters = ttk.Label(form, text="No parameters required", style="RailMuted.TLabel")
+        self.no_parameters.grid(row=0, column=0, columnspan=2, rowspan=2, sticky="w")
+        self.no_parameters.grid_remove()
+        self.hint_label = ttk.Label(controls, textvariable=self.hint, style="RailMuted.TLabel", wraplength=216)
+        self.hint_label.grid(row=15, sticky="w")
+        self.field_message = ttk.Label(controls, textvariable=self.field_error,
+                                       style="FieldError.TLabel", wraplength=204)
+        self.field_message.grid(row=16, sticky="ew", pady=(SPACE_XS, 0))
+        self.field_message.grid_remove()
 
-        def scroll_controls(event):
-            if event.widget == viewport or str(event.widget).startswith(str(body)):
-                viewport.yview_scroll(-1 if event.delta > 0 else 1, "units")
-        self.wheel_binding = self.root.bind("<MouseWheel>", scroll_controls, add=True)
+        def bind_controls(widget):
+            widget.bind("<MouseWheel>", self._scroll_controls, add=True)
+            for child in widget.winfo_children():
+                bind_controls(child)
 
-    def _button(self, parent, title, command, hint, **options):
-        button = Pill(parent, title, command, **options)
-        self.buttons.append(button)
-        self._hint_bindings(button, hint)
-        return button
+        bind_controls(controls)
+        for widget in (self.filename.text, self.browse_button, self.examples, *self.radios.values(),
+                       self.start_entry, self.end_entry):
+            widget.bind("<FocusIn>", lambda event: self._reveal(event.widget), add=True)
+        self.side_viewport.bind("<MouseWheel>", self._scroll_controls)
+        self.run_button = ttk.Button(side, text="Run Dijkstra", style="Primary.TButton", command=self.run)
+        action_inset = (0, gutter + SPACE_XS)
+        self.run_button.grid(row=1, column=0, columnspan=2, sticky="ew", padx=action_inset,
+                             pady=(5, 2))
+        self.reset_button = ttk.Button(side, text="Reset highlight", style="Reset.TButton", command=self.reset_highlight)
+        self.reset_button.grid(row=2, column=0, columnspan=2, sticky="ew", padx=action_inset)
+        for control in (*self.radios.values(), self.browse_button, self.run_button, self.reset_button):
+            control.bind("<Return>", self._invoke_focused)
+        self.start_entry.bind("<Return>", self._run_from_entry)
+        self.end_entry.bind("<Return>", self._run_from_entry)
 
-    def _hint_bindings(self, widget, hint):
-        widget.bind("<Enter>", lambda event: self._show_popup(hint, event), add=True)
-        widget.bind("<Leave>", lambda event: self._hide_popup(), add=True)
+    def _build_workspace(self, parent):
+        work = self.workspace = ttk.Frame(parent, padding=(SPACE_LG, 5))
+        work.grid(row=0, column=2, sticky="nsew", pady=(1, 0))
+        work.columnconfigure(0, weight=1)
+        work.rowconfigure(1, weight=9, minsize=72)
+        work.rowconfigure(7, weight=1, minsize=32)
 
-    def _input(self, fields, col, title, variable):
-        label(fields, title).grid(row=0, column=col, sticky="w")
-        shell = tk.Canvas(fields, bg=SIDEBAR, width=60, height=34, highlightthickness=0)
-        shell.grid(row=1, column=col, sticky="ew", padx=(0, 5))
-        entry = tk.Entry(shell, textvariable=variable, relief="flat", bd=0, bg=PAPER,
-                         disabledbackground=SURFACE, disabledforeground=MUTED,
-                         font=(MONO, 10), cursor="hand2", highlightthickness=0)
-        entry.place(relx=0.12, rely=0.5, relwidth=0.76, anchor="w")
-        def paint(event=None):
-            shell.delete("all")
-            rim = ACCENT if self.root.focus_get() is entry else ""
-            capsule(shell, (1, 1, max(3, shell.winfo_width()-1), 33), PAPER, rim)
-        for event in ("<Configure>", "<FocusIn>", "<FocusOut>"):
-            (shell if event == "<Configure>" else entry).bind(event, paint)
-        self._hint_bindings(entry, f"Enter the {title.lower()} ID.")
-        return entry
+        graph_header = ttk.Frame(work)
+        graph_header.grid(row=0, sticky="ew", pady=(0, SPACE_XS))
+        graph_header.columnconfigure(0, weight=1)
+        ttk.Label(graph_header, text="Graph", style="Section.TLabel").grid(row=0, column=0, sticky="w")
+        self.fit_button = ttk.Button(graph_header, text="Fit to view", command=lambda: self.renderer.fit_view())
+        self.fit_button.grid(row=0, column=1, sticky="e")
+        self.fit_button.bind("<Return>", self._invoke_focused)
 
-    def _workspace(self, page):
-        view = self._panel()
-        header = tk.Frame(view, bg=GLASS)
-        header.pack(fill="x", padx=14, pady=9)
-        label(header, "Graph", font=(UI, 13, "bold")).pack(side="left")
-        legend = tk.Frame(header, bg=GLASS)
-        legend.pack(side="right")
-        for caption, color in (("Start", START), ("End", END), ("Active", BLUE)):
-            label(legend, "●", color=color).pack(side="left", padx=(8, 3))
-            label(legend, caption, font=(UI, 9), color=MUTED).pack(side="left")
-        self.canvas = tk.Canvas(view, bg=GLASS, highlightthickness=0, width=320, height=160)
-        self.canvas.pack(fill="both", expand=True)
-        self.canvas.bind("<Configure>", self._resize)
-        self.canvas.bind("<Leave>", lambda event: self._clear_hover())
-        for event in ("<Motion>", "<Button-1>"):
-            self.canvas.bind(event, self._inspect)
-        footer = tk.Canvas(view, bg=GLASS, height=30, highlightthickness=0)
-        footer.pack(fill="x")
-        details = footer.create_text(12, 15, anchor="w", fill=MUTED, font=(MONO, 9))
-        footer.bind("<Configure>", lambda e: footer.coords(details, e.width/2, 15))
-        footer.itemconfigure(details, anchor="center")
-        self.status.trace_add("write", lambda *_: footer.itemconfigure(details, text=self.status.get()))
-        panel = self._panel()
-        top = tk.Frame(panel, bg=GLASS)
-        top.pack(fill="x", padx=14, pady=7)
-        label(top, "Output", font=(UI, 13, "bold")).pack(side="left")
-        self.copy_button = self._button(top, "Copy Output", self.copy_output, "Copy the formatted result.", width=108)
-        self.copy_button.pack(side="right")
-        self.output = tk.Text(panel, bg=GLASS, fg=INK, font=(MONO, 10), height=6, width=1,
-                              bd=0, highlightthickness=0, wrap="word", padx=14, pady=8, relief="flat", state="disabled")
-        self.output.pack(fill="both", expand=True)
+        self.renderer = GraphScene(work, self.ui, self._update_inspector)
+        self.renderer.grid(row=1, sticky="nsew")
+        self.canvas = self.renderer.canvas
+        legend_row = ttk.Frame(work)
+        legend_row.grid(row=2, sticky="ew", pady=(SPACE_XS, 0))
+        legend_row.columnconfigure(4, weight=1)
+        self.legend_items = []
+        for index in range(2):
+            swatch = tk.Canvas(legend_row, width=22, height=11, bg=SURFACE, borderwidth=0,
+                               highlightthickness=0, takefocus=False)
+            line = swatch.create_line(0, 5, 21, 5, fill=EDGE, width=2)
+            swatch.grid(row=0, column=2 * index, padx=(0, SPACE_XS))
+            label = ttk.Label(legend_row, style="HeaderMeta.TLabel")
+            label.grid(row=0, column=2 * index + 1, padx=(0, SPACE_MD))
+            self.legend_items.append((swatch, line, label))
+        self.legend_note = ttk.Label(legend_row, text="Hover to inspect", style="HeaderMeta.TLabel")
+        self.legend_note.grid(row=0, column=4, sticky="e")
+
+        detail = ttk.Frame(work)
+        detail.grid(row=3, sticky="ew", pady=(2, 0))
+        detail.columnconfigure(0, weight=1)
+        self.inspector = ReadOnlyText(detail, height=1, face=(self.ui, 9), foreground=MUTED,
+                                      focus=True, gutter="TFrame", border=SURFACE, pad=(0, 1))
+        self.inspector.grid(row=0, column=0, sticky="ew")
+        self.query_entry = ttk.Entry(detail, textvariable=self.query, width=7, font=(self.ui, 10))
+        self.query_entry.grid(row=0, column=1, padx=(SPACE_XS, SPACE_XS))
+        self.query_entry.bind("<Return>", self._inspect_query)
+        self.inspect_button = ttk.Button(detail, text="Inspect", command=self._inspect_query)
+        self.inspect_button.grid(row=0, column=2)
+        self.inspect_button.bind("<Return>", self._invoke_focused)
+        tk.Frame(work, height=1, bg=BORDER).grid(row=4, sticky="ew", pady=(SPACE_XS, 2))
+
+        result_header = ttk.Frame(work)
+        result_header.grid(row=5, sticky="ew")
+        result_header.columnconfigure(0, weight=1)
+        ttk.Label(result_header, text="Result", style="Section.TLabel").grid(row=0, column=0, sticky="w")
+        self.result_feedback = ttk.Label(result_header, text="Pending", style="HeaderMeta.TLabel")
+        self.result_feedback.grid(row=0, column=1, sticky="e")
+
+        summary_panel = ttk.Frame(result_header)
+        summary_panel.grid(row=1, column=0, columnspan=2, sticky="ew")
+        summary_panel.columnconfigure(0, weight=1)
+        summary_panel.rowconfigure(0, weight=1)
+        self.result_state_label = ttk.Label(summary_panel, textvariable=self.result_status, style="ResultState.TLabel")
+        self.result_state_label.grid(row=0, column=0, sticky="ew")
+        self.metrics = ttk.Frame(summary_panel)
+        self.metrics.grid(row=0, column=0, sticky="ew")
+        self.metrics.grid_remove()
+        self.result_cells = []
+        for column in range(3):
+            cell = ttk.Frame(self.metrics)
+            cell.grid(row=0, column=column, sticky="nw", padx=(0, SPACE_SM))
+            label = ttk.Label(cell, style="MetricLabel.TLabel")
+            label.grid(sticky="w")
+            value = ttk.Label(cell, style="Metric.TLabel")
+            value.grid(sticky="w")
+            self.result_cells.append((cell, label, value))
+        summary_panel.configure(height=label.winfo_reqheight() + value.winfo_reqheight() + 4)
+        summary_panel.grid_propagate(False)
+
+        raw_bar = ttk.Frame(work, style="Shell.TFrame")
+        raw_bar.grid(row=6, sticky="ew", pady=(2, 0))
+        raw_bar.columnconfigure(1, weight=1)
+        self.raw_toggle = ttk.Button(raw_bar, text="⌄  Raw output", style="Raw.TButton", command=self.toggle_raw)
+        self.raw_toggle.grid(row=0, column=0, sticky="w")
+        self.copy_button = ttk.Button(raw_bar, text="Copy output", style="Raw.TButton", command=self.copy_output)
+        self.copy_button.grid(row=0, column=2, sticky="e")
+        for button in (self.raw_toggle, self.copy_button):
+            button.bind("<Return>", self._invoke_focused)
+        self.raw = ReadOnlyText(work, height=2, face=(self.mono, 9), background=SHELL, focus=True,
+                                border=SHELL, pad=(SPACE_SM, 2))
+        self.raw.grid(row=7, sticky="nsew")
+        self.output = self.raw.text
+        work.bind("<Configure>", self._wrap_workspace)
+
+    def _wrap_workspace(self, event):
+        width = event.width
+        if width != getattr(self, "_workspace_width", None):
+            self._workspace_width = width
+            self.result_state_label.configure(wraplength=max(1, width - 2 * SPACE_LG))
+        self._apply_raw_policy()
+
+    def toggle_raw(self):
+        self._raw_preference = not self.raw_expanded
+        self._apply_raw_policy()
+
+    def _apply_raw_policy(self):
+        auto_compact = (bool(self.banner.winfo_manager())
+                        and 1 < self.workspace.winfo_height() < 470
+                        and float(self.root.tk.call("tk", "scaling")) >= 1.8)
+        expanded = not auto_compact if self._raw_preference is None else self._raw_preference
+        if expanded == self.raw_expanded:
+            return
+        self.raw_expanded = expanded
+        if self.raw_expanded:
+            self.raw.grid()
+            self.workspace.rowconfigure(7, weight=1, minsize=32)
+            self.raw_toggle.configure(text="⌄  Raw output")
+        else:
+            self.raw.grid_remove()
+            self.workspace.rowconfigure(7, weight=0, minsize=0)
+            self.raw_toggle.configure(text="›  Raw output")
+
+    @staticmethod
+    def _invoke_focused(event):
+        event.widget.invoke()
+        return "break"
+
+    def _run_from_entry(self, _):
+        self.run_button.invoke()
+        return "break"
+
+    def _escape(self, _):
+        if self.animation_job is not None:
+            self.finish_animation()
+            return "break"
+        return None
+
+    def _fit_controls(self, _):
+        cv = self.side_viewport
+        if cv.winfo_width() < 2:
+            return
+        width = cv.winfo_width()
+        if int(cv.itemcget(self.side_content, "width")) != width:
+            cv.itemconfigure(self.side_content, width=width)
+        height = self.controls.winfo_reqheight()
+        if self.sidebar.winfo_height() > 1:
+            actions = self.run_button.winfo_reqheight() + self.reset_button.winfo_reqheight()
+            available = self.sidebar.winfo_height() - (2 * SPACE_SM + 7 + actions)
+            requested = max(1, min(height, available))
+            if int(cv.cget("height")) != requested:
+                cv.configure(height=requested)
+        region = f"0 0 {width} {height}"
+        if cv.cget("scrollregion") != region:
+            cv.configure(scrollregion=region)
+        if height > int(cv.cget("height")):
+            if not self.side_scroll.winfo_manager():
+                self.side_scroll.grid(row=0, column=1, sticky="ns")
+            self._reveal(self.root.focus_get())
+        else:
+            if self.side_scroll.winfo_manager():
+                self.side_scroll.grid_remove()
+            if cv.yview()[0] > 0:
+                cv.yview_moveto(0)
+
+    def _reveal(self, widget):
+        if widget is None or not str(widget).startswith(str(self.controls) + "."):
+            return
+        cv = self.side_viewport
+        offset = widget.winfo_rooty() - self.controls.winfo_rooty()
+        view_top = cv.canvasy(0)
+        height = self.controls.winfo_reqheight()
+        bottom = offset + widget.winfo_height()
+        if widget in (self.start_entry, self.end_entry) and widget.instate(["invalid"]):
+            message_bottom = self.field_message.winfo_rooty() - self.controls.winfo_rooty()
+            message_bottom += self.field_message.winfo_height()
+            if message_bottom - offset < cv.winfo_height():
+                bottom = max(bottom, message_bottom)
+        if offset < view_top:
+            cv.yview_moveto(max(0, offset-3) / height)
+        elif bottom > view_top + cv.winfo_height():
+            cv.yview_moveto(max(0, bottom - cv.winfo_height()+3) / height)
+
+    def _scroll_controls(self, event):
+        self.side_viewport.yview_scroll(-1 if event.delta > 0 else 1, "units")
+        return "break"
 
     def browse(self):
         path = filedialog.askopenfilename(parent=self.root, title="Open graph",
                                           filetypes=[("Graph files", "*.txt"), ("All files", "*")])
-        if path:
-            self.load_file(path)
+        if path and self.load_file(path):
+            self.example.set("Choose an example")
 
-    def select(self, name):
-        old = self.radios[self.algorithm.get()]
-        start = self.slide_position or (old.winfo_x(), old.winfo_y())
-        self.algorithm.set(name)
-        self._selection_changed()
-        target = self.radios[name]
-        if old is target or not target.winfo_ismapped():
-            return
-        began = time.perf_counter()
-
-        def slide():
-            t = min(1, (time.perf_counter() - began) / .22)
-            ease = spring(t)
-            x = start[0] + (target.winfo_x()-start[0])*ease
-            y = start[1] + (target.winfo_y()-start[1])*ease
-            self.slide_position = (x, y) if t < 1 else None
-            for button in self.radios.values():
-                button.slider = (x-button.winfo_x(), y-button.winfo_y()) if t < 1 else None
-                button.paint()
-            self.slide_job = self.root.after(FRAME_MS, slide) if t < 1 else None
-
-        slide()
-
-    def _show_error(self, message):
-        if message == self.error.get():
-            return
-        self.error.set(message)
-        self.backdrop.itemconfigure(self.banner_id, state="normal" if message else "hidden")
-        self._layout()
-
-    def _filename(self, event=None):
-        c = self.filename
-        w = max(30, c.winfo_width())
-        name = self.source.get()
-        font = Font(c, family=MONO, size=9)
-        available = max(1, w-self.browse_button.winfo_reqwidth()-58)
-        lines = math.ceil(font.measure(name)/available) if w > 40 else 1
-        height = max(38, lines*font.metrics("linespace")+10)
-        if int(c["height"]) != height:
-            c.configure(height=height)
-        c.delete("all")
-        capsule(c, (1, 3, w-1, height), "#D3E3F0")
-        capsule(c, (1, 1, w-1, height-3), PAPER)
-        y = height/2
-        c.create_polygon(12,y-8,19,y-8,24,y-3,24,y+8,12,y+8, fill=SIDEBAR, outline="#7093AE")
-        c.create_line(19,y-8,19,y-3,24,y-3, fill="#7093AE")
-        c.create_text(31, y, anchor="w", text=name, width=available, font=font, fill=INK)
+    def _pick_example(self, _):
+        stem = EXAMPLES.get(self.example.get())
+        if stem:
+            self.load_file(FIXTURES / (stem + ".txt"))
+        self.example.set("Choose an example")
 
     def load_file(self, path):
+        path = Path(path)
         try:
             graph = load_graph(path)
-            weights = [str(w) for _, _, w in graph.edges]
+            weights = [str(weight) for _, _, weight in graph.edges]
         except (OSError, ValueError) as exc:
-            self._show_error(str(exc))
-            return
-        self.graph, self.weights = graph, weights
-        self.source.set(Path(path).name)
-        self._filename()
-        vertices = "vertex" if graph.n == 1 else "vertices"
-        edges = "edge" if len(weights) == 1 else "edges"
-        self.summary.set(f"{graph.n} {vertices} • {len(weights)} {edges}")
-        self.start.set("0")
-        self.end.set(str(min(4, graph.n - 1)))
-        self._selection_changed()
-
-    def _selection_changed(self):
-        name = self.algorithm.get()
-        has_start = name != "Kruskal"
-        self.start_entry.configure(state="normal" if has_start else "disabled")
-        self.end_entry.configure(state="normal" if name == "Dijkstra" else "disabled")
-        for key, button in self.radios.items():
-            button.primary = key == name
-            button.paint()
-        if name == "Kruskal":
-            hint = "Uses the whole graph. No vertices required."
-        elif self.graph is None:
-            hint = "Load a graph to choose vertices."
-        else:
-            hint = f"Vertex IDs range from 0 to {self.graph.n - 1}."
-        self.hint.set(hint)
-        self.run_button.set_enabled(self.graph is not None)
-        self._show_error("")
-        self._set_output("")
-        self.reset_highlight()
-
-    def _set_output(self, text):
-        if self.copy_timer is not None:
-            self.root.after_cancel(self.copy_timer)
-            self.copy_timer = None
-        self.copy_button.title = "Copy Output"
-        self.copy_button.set_enabled(bool(text))
-        self.output.configure(state="normal")
-        self.output.delete("1.0", "end")
-        self.output.insert("1.0", text)
-        self.output.configure(state="disabled")
-
-    def _return_key(self, event):
-        self.run_button.invoke()
-        return "break"
-
-    def _vertex(self, field, title):
+            active = f"Still using {self.source.get()}." if self.graph else "No graph is loaded."
+            reason = str(exc).removeprefix(f"cannot read graph file {path}: ").removeprefix(f"{path}: ")
+            self._show_error(f"Unable to load {self._compact(path.name, 36)}. {self._compact(active, 76)}"
+                             f"\n{reason}\nFile: {path.absolute()}")
+            return False
+        self.graph = graph
+        self.active_path = path
+        self._edge_weights = {(u, v): weight for (u, v, _), weight in zip(graph.edges, weights)}
+        self.source.set(path.name)
+        self.filename.set(path.name)
+        self.file_details.set("Weighted · Undirected")
+        self.graph_kind.configure(text="Weighted · Undirected")
+        self.summary.set(f"{graph.n} {'vertex' if graph.n == 1 else 'vertices'}  ·  "
+                         f"{len(weights)} {'edge' if len(weights) == 1 else 'edges'}")
+        self._updating_inputs = True
         try:
-            vertex = int(field.get())
+            self.start.set("0")
+            self.end.set(str(min(4, graph.n-1)))
+        finally:
+            self._updating_inputs = False
+        self._show_error("")
+        self._clear_result("Run the selected algorithm to show its result.")
+        self.query.set("")
+        self.renderer.load(graph, weights)
+        self._sync_controls()
+        return True
+
+    def select(self, name):
+        changed = name != self._selected
+        self._selected = name
+        self.algorithm.set(name)
+        if changed:
+            self._show_error("")
+            self._clear_result(f"{name} selected. Run the algorithm to update the graph.")
+        self._sync_controls()
+
+    def _sync_controls(self):
+        available = self.graph is not None
+        name = self._selected
+        has_start = name != "Kruskal"
+        has_end = name == "Dijkstra"
+        self.start_label.configure(text="Source" if has_end else "Start vertex")
+        for widgets, shown in (((self.start_label, self.start_entry), has_start),
+                               ((self.end_label, self.end_entry), has_end),
+                               ((self.no_parameters,), not has_start)):
+            for widget in widgets:
+                (widget.grid if shown else widget.grid_remove)()
+        if has_start:
+            self.start_entry.grid_configure(columnspan=1 if has_end else 2)
+        self.start_entry.configure(state="normal" if available and has_start else "disabled")
+        self.end_entry.configure(state="normal" if available and has_end else "disabled")
+        self.run_button.configure(text=f"Run {name}")
+        self.algorithm_note.configure(text=DESCRIPTIONS[name])
+        for button in (self.run_button, self.fit_button, self.inspect_button, self.query_entry):
+            button.state(["!disabled" if available else "disabled"])
+        self.reset_button.state(["!disabled" if self.highlighting else "disabled"])
+        self.copy_button.state(["!disabled" if self.result else "disabled"])
+        if not available:
+            self.hint.set("Open a graph to enable calculation.")
+        elif not has_start:
+            self.hint.set("Uses the whole graph.")
+        else:
+            self.hint.set(f"Valid vertex IDs: 0–{self.graph.n - 1}")
+        self._update_inspector(self.renderer.hover_target)
+
+    def _argument_changed(self, key):
+        if self._updating_inputs or self.graph is None or self._selected == "Kruskal":
+            return
+        if key == "end" and self._selected != "Dijkstra":
+            return
+        self._show_error("")
+        self._clear_result(PARAMETERS_CHANGED)
+
+    def _show_error(self, message, field=None):
+        self.error.set(message)
+        self.banner.set(message)
+        (self.banner.grid if message and field is None else self.banner.grid_remove)()
+        self._apply_raw_policy()
+        self.start_entry.state(["invalid" if field is self.start_entry else "!invalid"])
+        self.end_entry.state(["invalid" if field is self.end_entry else "!invalid"])
+        self.field_error.set(message if field is not None else "")
+        (self.field_message.grid if field is not None else self.field_message.grid_remove)()
+        if field is not None:
+            field.focus_set()
+        if not self.result:
+            self.result_feedback.configure(text="Error" if message else "Pending",
+                                           style="ResultError.TLabel" if message else "HeaderMeta.TLabel")
+
+    def _clear_result(self, message):
+        self._cancel_animation()
+        self._finish_copy()
+        self.result, self.arguments = {}, {}
+        self.route = []
+        self._final_vertices = ()
+        self.frame = 0
+        self.highlighting = False
+        self._pinned_target = None
+        self.renderer.set_result()
+        self.raw.set("")
+        self.result_status.set(message)
+        self.result_feedback.configure(text="Pending", style="HeaderMeta.TLabel")
+        self.result_state_label.grid()
+        self.metrics.grid_remove()
+        self.copy_button.state(["disabled"])
+        self.reset_button.state(["disabled"])
+        self._update_legend()
+        self._update_inspector(None)
+
+    def _vertex(self, value, title):
+        try:
+            vertex = int(value)
         except ValueError:
             raise ValueError(f"{title} must be an integer.") from None
         if not 0 <= vertex < self.graph.n:
@@ -768,403 +529,253 @@ class GraphWindow:
     def run(self):
         if self.graph is None:
             return
-        name = self.algorithm.get()
-        args = {}
+        name = self._selected
+        field = None
         try:
-            if name in ("DFS", "BFS", "Prim"):
-                args["start"] = self._vertex(self.start, "Start vertex")
-            elif name == "Dijkstra":
-                args["source"] = self._vertex(self.start, "Start vertex")
-                args["destination"] = self._vertex(self.end, "End vertex")
+            if name == "Kruskal":
+                args = {}
+            else:
+                field = self.start_entry
+                start = self._vertex(self.start.get(), "Source vertex" if name == "Dijkstra" else "Start vertex")
+                if name == "Dijkstra":
+                    field = self.end_entry
+                    end = self._vertex(self.end.get(), "Destination vertex")
+                    args = {"source": start, "destination": end}
+                else:
+                    args = {"start": start}
+            field = None
             result = ALGORITHMS[name](self.graph, **args)
             text = format_result(name, args, result)
         except ValueError as exc:
-            self._set_output("")
-            self.reset_highlight()
-            self._show_error(str(exc))
+            self._clear_result("Calculation could not complete. Check the message above.")
+            self._show_error(str(exc), field)
             return
-        self._stop_jobs()
-        self._clear_hover()
-        self.frame = 0
-        self.distances.clear()
-        self.arguments, self.result = args, result
-        self.status.set(self.vertex_details(args["destination"]) if "destination" in args else INSPECT_HINT)
-        path = result.get("path", [])
-        edges = result.get("tree_edges", result.get("edges", zip(path, path[1:])))
-        self.route = [(u, v) for u, v, *_ in edges]
-        if name == "Dijkstra":
-            self.distances[args["source"]] = 0
-            self.distances[args["destination"]] = result["total_weight"]
+        self._clear_result("")
         self._show_error("")
-        self._set_output(text)
-        if sys.stdout is not None:  # pythonw may launch without a console.
+        self.arguments, self.result = args, result
+        self.highlighting = True
+        self.route = self._steps(name, result)
+        self._display_result(name, result, text)
+        roles = {args["start"]: "Start"} if "start" in args else {}
+        if name == "Dijkstra":
+            u, v = args["source"], args["destination"]
+            roles = {u: "Source / destination"} if u == v else {u: "Source", v: "Destination"}
+        order = result.get("visit_order", result.get("path", []))
+        badges = {vertex: index for index, vertex in enumerate(order, 1)}
+        self._final_vertices = tuple(dict.fromkeys([*order, *(v for group in result.get("components", ()) for v in group)]))
+        selected = tuple(edge for edge, _ in self.route if edge is not None)
+        self.renderer.set_result(selected, roles, badges)
+        self._update_legend()
+        self._sync_controls()
+        if sys.stdout is not None:
             print(text)
-        self.reset_button.set_enabled(True)
-        self.redraw()
-        if self.result:
-            if sys.platform == "win32":
-                try:
-                    self.fine_timer = ctypes.windll.winmm.timeBeginPeriod(1) == 0
-                except (AttributeError, OSError):
-                    pass
-            self.wave_start = time.perf_counter()
-            self.animation_job = self.root.after(FRAME_MS, self._advance)
-
-    def reset_highlight(self):
-        self._stop_jobs()
-        self._clear_hover()
-        self.route = []
-        self.frame = 0
-        self.distances.clear()
-        self.arguments, self.result = {}, {}
-        self.reset_button.set_enabled(False)
-        self.status.set(INSPECT_HINT if self.graph else "")
-        self.redraw()
-
-    def copy_output(self):
-        self.root.clipboard_clear()
-        self.root.clipboard_append(self.output.get("1.0", "end-1c"))
-        self.copy_button.title = "Copied ✓"
-        self.copy_button.paint()
-        if self.copy_timer is not None:
-            self.root.after_cancel(self.copy_timer)
-        self.copy_timer = self.root.after(1200, self._finish_copy)
-
-    def _finish_copy(self):
-        self.copy_timer = None
-        self.copy_button.title = "Copy Output"
-        self.copy_button.paint()
-
-    def _resize(self, event):
-        if self.resize_job is None:
-            self.resize_job = self.canvas.after_idle(self._resized)
-
-    def _resized(self):
-        self.resize_job = None
-        self._clear_hover()
-        self.redraw()
-
-    def _release_timer(self):
-        if self.fine_timer:
-            ctypes.windll.winmm.timeEndPeriod(1)
-            self.fine_timer = False
-
-    def _stop_jobs(self):
-        self._release_timer()
-        for button in self.buttons:
-            button.stop_motion()
-        if self.slide_job is not None:
-            self.root.after_cancel(self.slide_job)
-            self.slide_job = self.slide_position = None
-            for button in self.radios.values():
-                button.slider = None
-                button.paint()
-        for attr in ("animation_job", "resize_job", "copy_timer"):
-            job = getattr(self, attr)
-            if job is not None:
-                self.root.after_cancel(job)
-                setattr(self, attr, None)
-        if self.copy_button.title != "Copy Output":
-            self.copy_button.title = "Copy Output"
-            self.copy_button.paint()
-
-    def _destroy(self, event):
-        self._release_timer()
-        self.root.unbind("<MouseWheel>", self.wheel_binding)
-        self.root.unbind("<Return>", self.return_binding)
-        self.root.unbind("<Escape>", self.escape_binding)
-        # Children have already gone when Tk delivers the page's Destroy event.
-        for job in (self.layout_job, self.slide_job, self.animation_job, self.resize_job, self.copy_timer):
-            if job is not None:
-                self.root.after_cancel(job)
-        self.animation_job = self.resize_job = self.copy_timer = None
-        self._hide_popup()
-
-    def _show_popup(self, message, event):
-        if self.popup is None:
-            tip = tk.Toplevel(self.root, bg=SIDEBAR, bd=0, takefocus=False)
-            tip.withdraw()
-            try:
-                tip.overrideredirect(True)
-                if sys.platform == "win32":
-                    tip.attributes("-transparentcolor", SIDEBAR)
-            except tk.TclError:
-                pass
-            self.tip_canvas = tk.Canvas(tip, bg=SIDEBAR, bd=0, highlightthickness=0)
-            self.tip_canvas.pack()
-            self.tip_card = self.tip_canvas.create_image(0, 0, image=self.tip_image, anchor="nw")
-            self.tip_text = label(self.tip_canvas, justify="left", wraplength=330)
-            self.tip_text.configure(bg=GLASS)
-            self.tip_text.place(x=24, y=17)
-            self.popup = tip
-        if self.tip_text["text"] != message:
-            self.tip_text.configure(text=message)
-            width = max(150, self.tip_text.winfo_reqwidth()+48)
-            height = max(58, self.tip_text.winfo_reqheight()+34)
-            if (width, height) != (self.tip_image.width(), self.tip_image.height()):
-                self.tip_image = tk.PhotoImage(master=self.root, data=card_png(width, height, 14))
-            self.tip_canvas.configure(width=width, height=height)
-            self.tip_canvas.itemconfigure(self.tip_card, image=self.tip_image)
-        x = event.widget.winfo_rootx() + event.x + 16
-        y = event.widget.winfo_rooty() + event.y + 20
-        tip = self.popup
-        x = min(x, self.root.winfo_screenwidth() - self.tip_image.width())
-        y = min(y, self.root.winfo_screenheight() - self.tip_image.height())
-        tip.geometry(f"+{max(0, int(x))}+{max(0, int(y))}")
-        if self.root.state() != "withdrawn":
-            tip.deiconify()
-            tip.lift()
-
-    def _hide_popup(self):
-        if self.popup is not None:
-            self.popup.destroy()
-            self.popup = None
-
-    def _clear_hover(self):
-        self.hover_target = None
-        self.canvas.delete("hover")
-        self._hide_popup()
-
-    def vertex_details(self, vertex):
-        neighbors = self.graph.adjacency[vertex]
-        ids = ", ".join(str(n) for n, _ in neighbors) or "none"
-        return f"Vertex {vertex} • Degree {len(neighbors)} • Neighbors {ids}"
-
-    def _hit_target(self, x, y):
-        items = self.canvas.find_overlapping(x - 2, y - 2, x + 2, y + 2)
-        tags_by_item = [self.canvas.gettags(item) for item in items]
-        nearest = (math.inf, None)
-        for tags in tags_by_item:
-            if "node" in tags:
-                vertex = int(tags[1].removeprefix("vertex-"))
-                cx, cy = self.points[vertex]
-                nearest = min(nearest, (math.hypot(x - cx, y - cy), vertex))
-        distance, vertex = nearest
-        if distance <= NODE_RADIUS:
-            return f"vertex-{vertex}"
-        return next((tag for tags in reversed(tags_by_item) for tag in tags
-                     if tag.startswith("edge-")), None)
-
-    def _inspect(self, event):
-        target = self._hit_target(event.x, event.y)
-        if target is None:
-            self._clear_hover()
-            return
-        if self.hover_target != target:
-            self._clear_hover()
-        self.hover_target = target
-        if target.startswith("vertex-"):
-            v = int(target.split("-")[1])
-            neighbors = self.graph.adjacency[v]
-            ids = ", ".join(str(n) for n, _ in neighbors) or "none"
-            state = self._vertex_status(v)
-            step = self.badges.get(v) if v in self.lit_nodes else None
-            title = f"Vertex {v} · VISITED #{step}" if step else f"Vertex {v} · {state.upper()}"
-            self.status.set(self.vertex_details(v))
-            message = f"{title}\nDegree  {len(neighbors)}\nNeighbors  {ids}"
-            if "source" in self.arguments:
-                try:
-                    if v not in self.distances:
-                        answer = dijkstra(self.graph, self.arguments["source"], v)
-                        self.distances[v] = answer["total_weight"]
-                    distance = self.distances[v]
-                    message += f"\nShortest Distance: {distance if distance is not None else 'Unreachable'}"
-                except ValueError as exc:
-                    self._show_error(str(exc))
-            self._vertex_halo(v)
+        if len(self.route) > 1:
+            self._advance()
         else:
-            _, u, v = target.split("-")
-            u, v = int(u), int(v)
-            weight = self.edge_weights[u, v]
-            state = "Active" if (u, v) in self.lit_edges else "Inactive"
-            message = f"Edge ({u} — {v}) · Weight: {weight}\n{state}"
-            self.status.set(f"Edge {u} — {v} • {state}")
-        self._show_popup(message, event)
+            self.finish_animation()
 
-    def _vertex_halo(self, v):
-        self.canvas.delete("hover")
-        x, y = self.points[v]
-        for neighbor, _ in self.graph.adjacency[v]:
-            self.canvas.create_line(x, y, *self.points[neighbor], fill="#38BDF8",
-                                    width=3, tags="hover")
-        self.canvas.create_image(x, y, image=self.orbs["halo"], tags="hover")
-        self.canvas.tag_lower("hover", "weight" if self.graph.edges else "node")
+    def _steps(self, name, result):
+        if name in ("DFS", "BFS"):
+            order = result["visit_order"]
+            parent = {v: u for u, v in result["tree_edges"]}
+            return [(_canonical(parent[v], v) if v in parent else None, (v,)) for v in order]
+        if name == "Dijkstra":
+            path = result["path"]
+            return [(None, (path[0],)), *[(_canonical(u, v), (v,)) for u, v in zip(path, path[1:])]] if path else []
+        return [(_canonical(u, v), (u, v)) for u, v, _ in result["edges"]]
 
-    def _vertex_status(self, v):
-        if v == self.arguments.get("source", self.arguments.get("start")):
-            return "Start"
-        if v == self.arguments.get("destination"):
-            return "End"
-        return "Visited" if v in self.lit_nodes else "Unvisited"
-
-    def _color_node(self, v):
-        state = self._vertex_status(v)
-        circle, number = self.node_items[v]
-        self.canvas.itemconfigure(circle, image=self.orbs[state])
-        if v in self.badges:
-            self.canvas.itemconfigure(f"step-{v}", state="normal" if v in self.lit_nodes else "hidden")
-
-    def _light_edge(self, i):
-        u, v = self.route[i]
-        self.canvas.itemconfigure(f"glow-{i}", state="normal")
-        self.lit_edges.add((min(u, v), max(u, v)))
-        self.lit_nodes.update((u, v))
-        self._color_node(u)
-        self._color_node(v)
-
-    @property
-    def duration_frames(self):
-        return len(self.route)*FRAMES_PER_EDGE + PULSE_FRAMES if self.route else FRAMES_PER_EDGE
-
-    def _make_sprites(self):
-        canvas = self.canvas
-        self.trail = [canvas.create_line(0, 0, 0, 0, width=w, fill=c, capstyle="round", tags="wave")
-                      for w, c in zip(GLOW_WIDTHS, self.glow)]
-        self.comet = canvas.create_image(0, 0, image=self.orbs["comet"], tags=("wave", "comet"))
-        self.ripple = canvas.create_oval(0, 0, 0, 0, outline=self.glow[0], width=3, tags="ripple")
-        self.pulse = canvas.create_oval(0, 0, 0, 0, outline=self.glow[1], width=2,
-                                        state="hidden", tags="pulse")
-
-    def _wave(self):
-        progress = min(1, self.frame / FRAMES_PER_EDGE)
-        source = self.arguments.get("source", self.arguments.get("start", self.route[0][0] if self.route else 0))
-        x, y = self.points[source]
-        radius = 22 + 23*(1-(1-progress)**2)
-        self.canvas.coords(self.ripple, x-radius, y-radius, x+radius, y+radius)
-        pale = bytes.fromhex(self.glow[0][1:])
-        tint = "#%02x%02x%02x" % tuple(round(c+(255-c)*progress) for c in pale)
-        self.canvas.itemconfigure(self.ripple, outline=tint, state="hidden" if progress == 1 else "normal")
-        index, phase = divmod(self.frame, FRAMES_PER_EDGE)
-        if index < len(self.route):
-            u, v = self.route[index]
-            x, y = self.points[u]
-            dest_x, dest_y = self.points[v]
-            t = phase / FRAMES_PER_EDGE
-            ease = t * t * (3.0 - 2.0 * t)
-            hx, hy = x + (dest_x-x)*ease, y + (dest_y-y)*ease
-            for line in self.trail:
-                self.canvas.coords(line, x, y, hx, hy)
-            self.canvas.coords(self.comet, hx, hy)
+    def _display_result(self, name, result, text):
+        metrics = []
+        feedback = "Success"
+        if name in ("DFS", "BFS"):
+            heading = f"{name} · Search tree"
+            order = result["visit_order"]
+            metrics = [("Visit order", self._format_sequence(order), "Sequence.TLabel"),
+                       ("Visited vertices", str(len(order)), "Metric.TLabel"),
+                       ("Tree edges", str(len(result["tree_edges"])), "Metric.TLabel")]
+        elif name == "Dijkstra":
+            path = result["path"]
+            heading = "Dijkstra · Shortest path" if path else "Dijkstra · No path found"
+            if path:
+                metrics = [("Shortest path", self._format_sequence(path), "Sequence.TLabel"),
+                           ("Total weight", self._compact(result["total_weight"], 12), "Metric.TLabel")]
+            else:
+                feedback = "No path"
         else:
-            self.canvas.itemconfigure("wave", state="hidden")
-        if self.route and index and phase < PULSE_FRAMES:
-            x, y = self.points[self.route[index-1][1]]
-            radius = 27 + 12 * phase / PULSE_FRAMES
-            self.canvas.coords(self.pulse, x-radius, y-radius, x+radius, y+radius)
-            self.canvas.itemconfigure(self.pulse, state="normal")
+            forest = result["status"] == "msf"
+            kind = "Minimum spanning forest (MSF)" if forest else "Minimum spanning tree (MST)"
+            heading = f"{name} · {kind}"
+            feedback = "Success · MSF" if forest else "Success · MST"
+            metrics = [("Total weight", self._compact(result["total_weight"], 12), "Metric.TLabel"),
+                       ("Selected edges", str(len(result["edges"])), "Metric.TLabel"),
+                       ("Components", str(result["component_count"]), "Metric.TLabel")]
+        self.result_status.set(heading)
+        self.result_feedback.configure(text=feedback, style="Success.TLabel" if metrics else "HeaderMeta.TLabel")
+        for index, (cell, label, value) in enumerate(self.result_cells):
+            if index < len(metrics):
+                caption, content, style = metrics[index]
+                label.configure(text=caption)
+                value.configure(text=content, style=style)
+                self.metrics.columnconfigure(index, weight=2 if style == "Sequence.TLabel" else 1)
+                cell.grid()
+            else:
+                self.metrics.columnconfigure(index, weight=0)
+                cell.grid_remove()
+        if metrics:
+            self.result_state_label.grid_remove()
+            self.metrics.grid()
+        self.raw.set(text)
+
+    @classmethod
+    def _format_sequence(cls, values):
+        preview = values if len(values) <= 5 else [*values[:3], "…", values[-1]]
+        return " → ".join(cls._compact(value, 8) for value in preview)
+
+    @staticmethod
+    def _compact(value, width=18):
+        text = str(value)
+        return text if len(text) <= width else text[:width-7] + "…" + text[-6:]
+
+    def _update_legend(self):
+        name = self._selected
+        active = ""
+        if not self.result or not self.highlighting:
+            text = "Vertex IDs and edge weights"
+        elif name in ("DFS", "BFS"):
+            text = "# Visit order  ·  Thick line: search tree  ·  Start"
+            active = "Search tree" if self.route else ""
+        elif name == "Dijkstra":
+            text = ("# Path order  ·  Thick line: shortest path"
+                    if self.result["status"] == "success" else "Source / destination  ·  No path")
+            if any(edge for edge, _ in self.route):
+                active = "Shortest path"
         else:
-            self.canvas.itemconfigure(self.pulse, state="hidden")
+            kind = self.result["status"].upper()
+            text = f"Thick line: {kind} result edges"
+            active = f"{kind} edges" if self.route else ""
+            if name == "Prim":
+                text += "  ·  Start: origin"
+        # Keep legend height independent of label placement. Otherwise a
+        # changed legend can resize the canvas and undo the very placement.
+        if len(self._edge_weights) > 48:
+            text += "  ·  Some weights hidden; inspect any edge"
+        first, second = self.legend_items
+        first[0].itemconfigure(first[1], fill=ACCENT if active else EDGE, width=3 if active else 2)
+        first[2].configure(text=active or "Graph edges")
+        if active:
+            second[0].grid()
+            second[2].configure(text="Other edges")
+            second[2].grid()
+        else:
+            second[0].grid_remove()
+            second[2].grid_remove()
+        self.legend_note.configure(text="Some weights hidden" if len(self._edge_weights) > 48 else "Hover to inspect")
+        self.legend.set(text)
 
     def _advance(self):
         self.animation_job = None
-        previous = self.frame
-        self.frame = min(int((time.perf_counter()-self.wave_start)*120),
-                         self.duration_frames)
-        for index in range(previous // FRAMES_PER_EDGE, min(len(self.route), self.frame // FRAMES_PER_EDGE)):
-            self._light_edge(index)
-        if self.frame >= self.duration_frames:
+        edge, vertices = self.route[self.frame]
+        self.renderer.highlight((edge,) if edge is not None else (), vertices)
+        self.frame += 1
+        if self.frame == len(self.route):
             self.finish_animation()
-            return
-        self._wave()
-        # Schedule against the frame clock so Tk drawing time does not add drift.
-        now = time.perf_counter()
-        deadline = self.wave_start + (self.frame + 1) / 120
-        delay = max(1, math.ceil((deadline - now) * 1000))
-        self.animation_job = self.root.after(delay, self._advance)
+        else:
+            delay = max(18, min(115, 2000 // len(self.route)))
+            self.animation_job = self.root.after(delay, self._advance)
 
-    def finish_animation(self):
-        """Settle the edges and isolated forest vertices without rebuilding the scene."""
-        self._release_timer()
+    def _cancel_animation(self):
         if self.animation_job is not None:
             self.root.after_cancel(self.animation_job)
             self.animation_job = None
-        for i in range(self.frame // FRAMES_PER_EDGE, len(self.route)):
-            self._light_edge(i)
-        for component in self.result.get("components", []):
-            for vertex in component:
-                if vertex not in self.lit_nodes:
-                    self.lit_nodes.add(vertex)
-                    self._color_node(vertex)
-        self.frame = self.duration_frames
-        self.canvas.delete("wave", "pulse", "ripple")
 
-    def redraw(self):
-        canvas = self.canvas
-        canvas.delete("all")
-        width, height = canvas.winfo_width(), canvas.winfo_height()
-        if width <= 1 or height <= 1:
-            width, height = 640, 360
-        if self.graph is None:
-            canvas.create_text(width/2, height/2, text="Open a graph or choose an example.",
-                               fill=MUTED, font=(UI, 11))
+    def finish_animation(self):
+        self._cancel_animation()
+        for edge, vertices in self.route[self.frame:]:
+            self.renderer.highlight((edge,) if edge is not None else (), vertices)
+        self.renderer.highlight(vertices=self._final_vertices)
+        self.frame = len(self.route)
+
+    def reset_highlight(self):
+        if not self.highlighting:
             return
-        self.points = node_positions(self.graph.n, width, height)
-        self.glow = PATH_GLOW if "source" in self.arguments else SKY_GLOW
-        order = self.result.get("visit_order", self.result.get("path", []))
-        self.edge_weights = {}
-        self.lit_edges = set()
-        self.lit_nodes = set(order[:1])
-        self.badges = {v: i for i, v in enumerate(order, 1)}
-        self.node_items.clear()
-        for (u, v, _), weight in zip(self.graph.edges, self.weights):
-            self.edge_weights[u, v] = weight
-            canvas.create_line(*self.points[u], *self.points[v], fill="#BCCCE0", width=2,
-                               tags=("edge", f"edge-{u}-{v}"))
-        for i, (u, v) in enumerate(self.route):
-            tag = f"edge-{min(u,v)}-{max(u,v)}"
-            for layer, (size, color) in enumerate(zip(GLOW_WIDTHS, self.glow)):
-                tags = (tag, "glow", f"glow-{i}", f"layer-{layer}")
-                if layer == 1:
-                    tags += ("highlight",)
-                canvas.create_line(*self.points[u], *self.points[v], width=size,
-                                   fill=color, capstyle="round", tags=tags, state="hidden")
-        moving = self.result and self.frame < self.duration_frames
-        if moving:
-            self._make_sprites()
-        for (u, v), weight in self.edge_weights.items():
-            self._weight_label(self.points[u], self.points[v], weight, f"edge-{u}-{v}")
-        for v, (x, y) in enumerate(self.points):
-            node = f"vertex-{v}"
-            circle = canvas.create_image(x, y, image=self.orbs["Unvisited"], tags=("node", node))
-            number = canvas.create_text(x, y, text=str(v), fill="#1E293B", font=(MONO, 13, "bold"), tags=(node,))
-            self.node_items[v] = circle, number
-            role = self._vertex_status(v)
-            if role in ("Start", "End"):
-                caption = "Start / End" if v == self.arguments.get("source") == self.arguments.get("destination") else role
-                canvas.create_text(x, y+31, text=caption, fill=MUTED, font=(UI, 9), tags=(node, "role"))
-            if v in self.badges:
-                canvas.create_text(x+24, y-23, text=f"#{self.badges[v]}", fill=ACCENT,
-                                           font=(MONO, 8, "bold"), tags=("step", f"step-{v}", node))
-        for i in range(min(len(self.route), self.frame // FRAMES_PER_EDGE)):
-            self._light_edge(i)
-        if not moving:
-            for component in self.result.get("components", []):
-                self.lit_nodes.update(component)
-        for v in self.node_items:
-            self._color_node(v)
-        if moving:
-            self._wave()
-        if self.hover_target and self.hover_target.startswith("vertex-"):
-            self._vertex_halo(int(self.hover_target.split("-")[1]))
+        self._cancel_animation()
+        self.highlighting = False
+        self.route = []
+        self._final_vertices = ()
+        self._pinned_target = None
+        self.renderer.set_result()
+        self.reset_button.state(["disabled"])
+        self._update_legend()
+        self._update_inspector(None)
 
-    def _weight_label(self, start, end, weight, edge_tag):
-        x, y = start
-        dx, dy = end[0] - x, end[1] - y
-        length = math.hypot(dx, dy)
-        # Slide along the edge if another midpoint already carries a label.
-        caption = weight if len(weight) <= 12 else weight[:5] + "…" + weight[-4:]
-        item = self.canvas.create_text(0, 0, text=caption, fill=INK, font=(MONO, 9, "bold"), tags=("weight", edge_tag))
-        for fraction in (0.5, 0.38, 0.62, 0.28, 0.72):
-            self.canvas.coords(item, x + fraction*dx - 8*dy/length, y + fraction*dy + 8*dx/length)
-            left, top, right, bottom = self.canvas.bbox(item)
-            hits = self.canvas.find_overlapping(left-4, top-1, right+4, bottom+1)
-            if not any("pill" in self.canvas.gettags(hit) for hit in hits):
-                break
-        left, right = left-4, right+4
-        shadow = capsule(self.canvas, (left, top+2, right, bottom+2), "#E2E8F0", tags=(edge_tag,))
-        self.canvas.tag_lower(shadow, item)
-        pill = capsule(self.canvas, (left, top, right, bottom), PAPER, tags=("pill", edge_tag))
-        self.canvas.tag_lower(pill, item)
+    def copy_output(self):
+        if self.result:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(self.raw.value)
+            self._finish_copy()
+            self.copy_button.configure(text="Copied")
+            self.copy_timer = self.root.after(1100, self._finish_copy)
+
+    def _finish_copy(self):
+        if self.copy_timer is not None:
+            self.root.after_cancel(self.copy_timer)
+            self.copy_timer = None
+        self.copy_button.configure(text="Copy output")
+
+    def vertex_details(self, vertex):
+        neighbors = self.graph.adjacency[vertex]
+        ids = ", ".join(str(v) for v, _ in neighbors) or "none"
+        return f"Vertex {vertex} · Degree {len(neighbors)} · Neighbors: {ids}"
+
+    def _update_inspector(self, hovered):
+        target = hovered or self._pinned_target
+        if target is None:
+            text = INSPECT_HINT if self.graph else "Load a graph to inspect its vertices and edges."
+        elif target[0] == "vertex":
+            text = self.vertex_details(target[1])
+        else:
+            u, v = target[1]
+            text = f"Edge {u}–{v} · Weight: {self._edge_weights[(u, v)]}"
+        self.status.set(text)
+        self.inspector.set(text)
+
+    def _inspect_query(self, _=None):
+        if self.graph is None:
+            return "break"
+        query = self.query.get().strip()
+        match = re.fullmatch(r"([0-9]+)(?:\s*[-–,]\s*([0-9]+))?", query)
+        try:
+            if match:
+                u = int(match[1])
+                if match[2] is None and u < self.graph.n:
+                    self._pinned_target = "vertex", u
+                    self.renderer.inspect(None)
+                    self._update_inspector(None)
+                    return "break"
+                if match[2] is not None:
+                    edge = _canonical(u, int(match[2]))
+                    if edge in self._edge_weights:
+                        self._pinned_target = "edge", edge
+                        self.renderer.inspect(None)
+                        self._update_inspector(None)
+                        return "break"
+        except ValueError:
+            pass
+        self._pinned_target = None
+        self.renderer.inspect(None)
+        message = "No matching vertex or edge. Use an ID or two endpoints (e.g. 0-1)."
+        self.status.set(message)
+        self.inspector.set(message)
+        return "break"
+
+    def _destroy(self, _):
+        self._cancel_animation()
+        if self.copy_timer is not None:
+            self.root.after_cancel(self.copy_timer)
+            self.copy_timer = None
+        for variable, trace in self._edit_traces:
+            variable.trace_remove("write", trace)
+        self.root.unbind("<Escape>", self._escape_binding)
 
 
 def main(argv=None):
@@ -1174,8 +785,8 @@ def main(argv=None):
     if sys.platform == "win32":
         try:
             ctypes.windll.shcore.SetProcessDpiAwareness(1)
-        except Exception:
-            pass  # Older Windows versions may not provide shcore.
+        except (AttributeError, OSError):
+            pass
     root = tk.Tk()
     GraphWindow(root, args.graph_file)
     root.mainloop()
