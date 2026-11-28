@@ -1,110 +1,42 @@
-# CSS113 Graph Project — Implementation Tasks & Ownership
+# CSS113 Graph Project — Implementation Status
 
-> **Status:** Tasks planned; no implementation claimed.  
-> **Team:** คนที่ 1 — Graph/DFS/BFS · เบส — Prim/Kruskal/DSU · คิว — Dijkstra/CLI
+Graph Core, algorithms, CLI และ GUI merge เข้า `main` แล้ว Technical baseline คือ [`f87ea137`](https://github.com/souruuu/CSS113-Graph-Project/commit/f87ea137c2933f72536d58ea7ec5ad7dc3fa02fb) ดูรายละเอียดผล Post-merge ใน [Test Results](TEST_RESULTS.md)
 
-## 1. Milestones และ Dependency
+## Milestones
 
-### M0 — Repository & Interface Baseline (ทำร่วมกันก่อนแยก Branch)
+| Milestone | สถานะ |
+|---|---|
+| M0 — Baseline | Model, Shared Contracts และ Test Plan ใช้เป็นฐานให้ทีมแยกพัฒนา |
+| M1 — Core / CLI | Implemented, tested และ merged ครบห้า algorithms, loader และ presentation ผ่าน CLI |
+| M2 — Integration / GUI | Original GUI และ Redesign merge แล้ว ตรวจระบบหลัง PR #10 บน baseline ที่ระบุ |
+| M3 — Documentation / Delivery | Owner รับเอกสาร 04.1 แล้ว งานส่งที่เหลืออยู่ในรายการ Pending Delivery |
 
-- [ ] ทุกคนเข้าถึง GitHub Repository กลางและสามารถ `git clone` ได้
-- [ ] บันทึก `docs/TECHNICAL_DESIGN.md` และ `docs/TEST_PLAN.md` ใน `main` ผ่าน PR
-- [ ] ตกลง Graph fields, exact function names, result dictionaries, negative/disconnected behavior — **ตาม TECHNICAL_DESIGN.md**
-- [ ] จัด Root Directory และ `src/__init__.py` ให้ import ชุดเดียวกันได้
-- [ ] เลือก Python 3.13 พร้อมตรวจ `python --version` บนเครื่องสมาชิก
+## Feature Status
 
-### M1 — Parallel Development
+| Feature / PR | Owner | Implementation | Verification | Review evidence | Merge |
+|---|---|---|---|---|---|
+| Graph Core [#2](https://github.com/souruuu/CSS113-Graph-Project/pull/2) | Member 1 | Implemented | Tested on final baseline | ไม่มี GitHub Review Submission ที่พบ | Merged [`75e5776`](https://github.com/souruuu/CSS113-Graph-Project/commit/75e57769462829e38f4d5b1f5995833a5004712b) |
+| File Loader / Validation [#5](https://github.com/souruuu/CSS113-Graph-Project/pull/5) | Member 1 | Implemented | Tested on final baseline | Q approved | Merged [`bfe64b4`](https://github.com/souruuu/CSS113-Graph-Project/commit/bfe64b4f75435372d63b5972080de2093627bc17) |
+| DFS / BFS [#6](https://github.com/souruuu/CSS113-Graph-Project/pull/6) | Member 1 | Implemented | Tested on final baseline | Q approved | Merged [`93e69c0`](https://github.com/souruuu/CSS113-Graph-Project/commit/93e69c07b138f2b850643184abf9e2c99f59e245) |
+| Prim [#7](https://github.com/souruuu/CSS113-Graph-Project/pull/7) | Base | Implemented | Tested on final baseline | Member 1 approved | Merged [`123b1d7`](https://github.com/souruuu/CSS113-Graph-Project/commit/123b1d7d8baa13bcdc81859e8b1166f3802b660e) |
+| Kruskal / DSU [#8](https://github.com/souruuu/CSS113-Graph-Project/pull/8) | Base | Implemented | Tested on final baseline | Member 1 approved | Merged [`4b0bb4c`](https://github.com/souruuu/CSS113-Graph-Project/commit/4b0bb4ca164ac0a9bb533d0cb04e09bf6b2b210f) |
+| Dijkstra [#3](https://github.com/souruuu/CSS113-Graph-Project/pull/3) | Q | Implemented | Tested on final baseline | Base, Member 1 approved | Merged [`3ac65f1`](https://github.com/souruuu/CSS113-Graph-Project/commit/3ac65f1c4e8b0cea9b2a6a65ab28ab0dfde11300) |
+| CLI / Display [#4](https://github.com/souruuu/CSS113-Graph-Project/pull/4) | Q | Implemented | Tested on final baseline | Base, Member 1 approved | Merged [`0e46a4a`](https://github.com/souruuu/CSS113-Graph-Project/commit/0e46a4abf01aa92344d8a80f594b067ef80004c4) |
+| Original GUI [#9](https://github.com/souruuu/CSS113-Graph-Project/pull/9) | Q + Member 1 | Implemented | Tested on final baseline | Owner approval | Merged [`a6d3f60`](https://github.com/souruuu/CSS113-Graph-Project/commit/a6d3f606fbc0eef7058fd563191516b91ced2274) |
+| GUI Redesign / Stabilization [#10](https://github.com/souruuu/CSS113-Graph-Project/pull/10) | Member 1 | Implemented | Tested on final baseline | Owner Visual Acceptance และ independent AI-assisted review ตาม handoff | Merged [`f87ea13`](https://github.com/souruuu/CSS113-Graph-Project/commit/f87ea137c2933f72536d58ea7ec5ad7dc3fa02fb) |
 
-**คนที่ 1 — คุณ: Graph Core + Traversal**
+รายละเอียดผู้มีส่วนร่วม Commit และหลักฐาน Review อยู่ใน [Contribution Log](CONTRIBUTION_LOG.md) Workflow ทีมใช้ Feature Branch, Git CLI และ GitHub PR โดยมี peer review เป็นแนวปฏิบัติ ข้อยกเว้นที่เกิดขึ้นจริงบันทึกไว้ใน Contribution Log
 
-- [ ] `src/graph.py`: Graph structure, build_graph, load_graph, input validation
-- [ ] `src/traversal.py`: DFS explicit frames, BFS queue, correct tree edges
-- [ ] Unit tests: valid input, duplicate/self-loop/invalid vertex, DFS/BFS sample, disconnected
-- [ ] Report notes: Graph representation, loader, DFS/BFS
+## Pending Delivery
 
-**คนที่ 2 — เบส: MST**
+| งาน | สถานะ / เกณฑ์ |
+|---|---|
+| 04.1 Final Technical Documentation | Owner รับเอกสารครบ 6 ไฟล์แล้ว ส่งมอบบน branch `docs/final-delivery` การนำเข้า `main` รอ Owner merge ผ่าน PR |
+| 04.2 Academic Report | เตรียม PDF ไม่เกิน 10 หน้าไม่นับภาคผนวก ใช้ Design, Test Results, limitations, references และ AI disclosure |
+| Contribution Log ฉบับส่งงาน | ยืนยันชื่อจริง รหัสนักศึกษา บทบาทและหลักฐานของสมาชิกทั้งสาม |
+| Independent Member-Machine Verification | Owner เลื่อนไปภายหลัง บันทึกเครื่อง, commit, runtime และผลตาม [Test Plan](TEST_PLAN.md) |
+| Release Candidate & Submission ZIP | ตรวจ candidate และ clean extraction แล้วเตรียม ZIP หนึ่งชุดต่อกลุ่มตามชื่อ `CSS113_Project_<student-id>.zip` |
+| Presentation Preparation | ซ้อมสาธิตราว 15 นาทีและตอบคำถามทั้ง algorithms กับการทำงานของโปรแกรม |
+| Final Submission | ส่งผ่าน LEB2 วันที่ **9 ธันวาคม 2569** และนำเสนอวันเดียวกัน เวลาที่แน่นอนยังรอประกาศ |
 
-- [ ] `src/dsu.py`: find/union, path compression, union by size
-- [ ] `src/prim.py`: heap, starting vertex, deterministic ties, MSF across Components
-- [ ] `src/kruskal.py`: canonical/sorted Edges, DSU, MST/MSF
-- [ ] Unit tests: sample weight 8, negative -3, disconnected forest weight 6, ties, single vertex
-- [ ] Report notes: Prim, Kruskal, DSU and correctness
-
-**คนที่ 3 — คิว: Dijkstra + CLI**
-
-- [ ] `src/dijkstra.py`: priority queue, predecessor path reconstruction, global negative-edge guard, unreachable
-- [ ] `src/main.py`: interactive menu for 5 algorithms, argument validation, repeat/exit behavior
-- [ ] `src/display.py`: display results consistently without algorithm printing
-- [ ] Unit tests: sample path 0→1→2→4 weight 6, unreachable, negative rejection, tie, zero-weight
-- [ ] Report notes: Dijkstra and CLI
-
-> ทุกคนสามารถใช้ `Graph` fixture ตาม Contract ที่ตกลงกันเพื่อพัฒนา Algorithm ไปพร้อมกัน ไม่ต้องรอให้ Graph Loader หรือ CLI เสร็จทั้งหมด
-
-### M2 — Integration & Review
-
-- [ ] ทุกคนเปิด PR ของงานตัวเอง พร้อมวิธีทดสอบและหลักฐาน
-- [ ] PR จากคุณ → คิว Review; PR จากเบส → คุณ Review; PR จากคิว → เบส Review
-- [ ] คิวประสาน Integration Test ผ่านเมนูทั้ง 5; แต่ละคนแก้บั๊กในโมดูลตนเอง
-- [ ] ตรวจ no regression กับ `test_data/sample.txt`
-- [ ] หากจำเป็นต้องเปลี่ยน Graph/Function Contract ให้เปลี่ยนเอกสารผ่าน PR ก่อนหรือพร้อมกัน
-
-### M3 — Documentation & Delivery
-
-- [ ] README บันทึกเวอร์ชันภาษา, วิธีติดตั้ง, วิธีรัน, Input, ตัวอย่างคำสั่งที่ทำตามได้จริง
-- [ ] จัด Test Report พร้อม Input/Expected/Actual/PASS-FAIL **จากการรันจริง** อย่างน้อย 7 กรณี
-- [ ] จัด Report PDF ไม่เกิน 10 หน้าไม่รวมภาคผนวก (Design, Data Structures, Algorithms, Tests, Limitations, References)
-- [ ] Contribution Log: ชื่อ/รหัส/บทบาท/ชิ้นงาน/หลักฐาน PR & Commits ของทั้งสามคน
-- [ ] อ้างอิงแหล่งข้อมูลและ AI Usage ตามจริง
-- [ ] ตรวจ ZIP `CSS113_Project_<student-id>.zip` (แทนที่ `<student-id>` ด้วยรหัสนักศึกษาตัวแทนกลุ่ม)
-- [ ] ทดลองรันตาม README บนเครื่องอย่างน้อยหนึ่งเครื่องที่ไม่ใช่เครื่องผู้เขียน
-- [ ] ซ้อมสาธิตประมาณ 15 นาทีและตอบคำถามข้าม Algorithm
-
-## 2. Suggested GitHub Issues / Branches
-
-| Issue / Scope | Owner | Branch suggestion | Reviewer |
-|---|---|---|---|
-| Graph model + loader | คุณ | `feature/graph-loader` | คิว |
-| DFS/BFS | คุณ | `feature/dfs-bfs` | คิว |
-| DSU / Kruskal | เบส | `feature/kruskal-dsu` | คุณ |
-| Prim | เบส | `feature/prim` | คุณ |
-| Dijkstra | คิว | `feature/dijkstra` | เบส |
-| CLI / display | คิว | `feature/cli` | เบส |
-| Integration Tests | คิวประสาน / ทุกคนร่วม | `test/integration` | คุณ + เบส |
-| README + Report | ทั้งทีม | `docs/readme-report` หรือแยกตามหัวข้อ | อีกคนตรวจ |
-
-## 3. Definition of Done (สำหรับ Issue/PR ทุกชิ้น)
-
-- [ ] Implementation ตรงกับ `TECHNICAL_DESIGN.md`
-- [ ] Tests ของงานนั้นผ่านและบอกคำสั่งที่ใช้รันได้
-- [ ] ผลลัพธ์รวมไม่มี regression; ไม่แอบเปลี่ยน Contract
-- [ ] Commit เป็นงานจริงจากบัญชีของสมาชิกที่ทำ
-- [ ] PR มี Summary, Tests, Known Issues, Reviewer อย่างน้อย 1 คน
-- [ ] Merge เข้า `main` หลัง Review และอัปเดต Issue/Checklist
-
-## 4. Local Git + GitHub Web (ไม่ใช้ GitHub Desktop)
-
-```bash
-# clone ครั้งแรก
-git clone <repository-url>
-cd CSS113-Graph-Project
-
-# เริ่ม Issue ใหม่
-git switch main
-git pull --ff-only origin main
-git switch -c feature/dfs-bfs
-
-# พัฒนาและรันทดสอบใน local VS Code/Terminal
-git status
-git add src/traversal.py tests/
-git commit -m "feat: implement DFS and BFS"
-git push -u origin feature/dfs-bfs
-```
-
-หลัง Push: เปิด `github.com` → สร้าง Pull Request (`base: main`, `compare: feature/dfs-bfs`) → ขอ Review → แก้ Feedback → Merge ผ่าน Browser → เริ่ม Issue ถัดไปจาก `main` ล่าสุด
-
-> ในตัวอย่าง `git add` ต้องเปลี่ยน path ให้ตรงกับไฟล์ที่มีจริง; อย่า Commit ผลทดสอบหรือกล่าวอ้างว่า PASS หากยังไม่ได้ทดสอบ
-
-## 5. งานที่ยังต้องรอข้อมูลภายนอก (ไม่ขวางการเขียนโค้ด)
-
-- วันส่ง ช่องทางส่ง และตารางสาธิตจากอาจารย์
-- หากมีคำชี้แจงเพิ่มเติมเกี่ยวกับ Input และ MSF ให้ปรับเอกสารกับโค้ดตามคำสั่งอาจารย์ก่อนส่ง
+กำหนดวันและช่องทางข้างต้นมาจากข้อมูลที่ Owner ยืนยันสำหรับการส่งงาน ทีมยังไม่ได้รับข้อกำหนดเพิ่มเติมจากอาจารย์เรื่อง MSF

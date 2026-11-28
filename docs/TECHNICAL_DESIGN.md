@@ -1,38 +1,24 @@
 # CSS113 Graph Project — Technical Design
 
-> **Status:** Team-approved design baseline (2026-11-23)  
-> **Scope:** Implementation contract for the three-person team. This is a **design document**, not evidence that the code has been implemented or tested.  
-> **Members:** คนที่ 1: Graph Core + DFS/BFS · เบส: Prim/Kruskal/DSU · คิว: Dijkstra/CLI/Integration
+อธิบายสถาปัตยกรรมและ Shared Contracts ที่ใช้กับ [Technical Baseline หลัง PR #10](https://github.com/souruuu/CSS113-Graph-Project/commit/f87ea137c2933f72536d58ea7ec5ad7dc3fa02fb) ผลยืนยันการทำงานอยู่ใน [Test Results](TEST_RESULTS.md)
 
-## 1. ขอบเขตจากโจทย์ และข้อตกลงเพิ่มเติม
+## 1. ขอบเขตจากโจทย์และข้อตกลงของทีม
 
-### 1.1 ข้อกำหนดในเอกสารอาจารย์ (`CSS113_Graph_Project.pdf`)
+### Official Assignment
 
-- งานกลุ่ม **3 คน**, **15 คะแนน (15%)**; สมาชิกทุกคนต้องมีส่วนร่วมและอธิบายได้
-- รับ **weighted undirected graph** จากไฟล์ข้อความ; ห้าม self-loop และ duplicate undirected edge
-- ทำ **DFS, BFS, Dijkstra, Prim, Kruskal** ด้วยตนเอง; ใช้ List/Queue/Stack/Priority Queue มาตรฐานได้ แต่ห้ามใช้ฟังก์ชันสำเร็จรูปเพื่อคำนวณ Algorithm แทน
-- DFS/BFS: รับจุดเริ่มต้น และแสดง **ชื่อวิธี + Visit Order + Search Tree Edges**
-- Dijkstra: รับต้นทาง/ปลายทาง และแสดง **Path + Minimum Total Weight**
-- Prim: รับจุดเริ่มต้น และแสดง **MST Edges + Total Weight**
-- Kruskal: ไม่รับจุดเริ่มต้น และแสดง **MST Edges + Total Weight**
-- ผู้ใช้เลือก Algorithm ผ่าน Menu หรือ Command-line Arguments; **GUI ไม่บังคับ**
-- แยกส่วน Input, Processing, Output; ทดสอบอย่างน้อย **7 กรณี**; จัดทำ README, Test Data, PDF Report ไม่เกิน 10 หน้า (ไม่รวมภาคผนวก), Contribution Log และ ZIP ส่งกลุ่มละหนึ่งชุด
-- หากใช้ AI ต้องระบุเครื่องมือและลักษณะการใช้งาน พร้อมเข้าใจและอธิบายโค้ดที่ส่งได้
-- วันส่ง ช่องทางส่ง และตารางสาธิต **ยังไม่ระบุในไฟล์โจทย์**
+เอกสาร `CSS113_Graph_Project.pdf` กำหนดงานกลุ่ม 3 คน 15 คะแนน (15% ของรายวิชา) โปรแกรมอ่าน weighted undirected graph จากไฟล์ข้อความและปฏิเสธ self-loop และ duplicate undirected edge ทีมพัฒนา DFS, BFS, Dijkstra, Prim และ Kruskal โดยใช้โครงสร้างข้อมูลมาตรฐานได้ ส่วน logic ของอัลกอริทึมอยู่ในโค้ดของโครงการ
 
-### 1.2 ข้อตกลงของทีม (ไม่ใช่ข้อบังคับอาจารย์)
+ผู้ใช้เลือกอัลกอริทึมและระบุจุดยอดผ่านเมนูหรือ command-line arguments ได้ GUI เป็นทางเลือก DFS/BFS แสดงชื่ออัลกอริทึม visit order และ search-tree edges, Dijkstra แสดง path และน้ำหนักต่ำสุด และ Prim/Kruskal แสดง MST edges กับ total weight โปรแกรมแยก Input, Processing และ Output และต้องมี test cases อย่างน้อย 7 กรณี
 
-- Python **3.13**, Standard Library เป็นหลัก (`collections.deque`, `heapq`, `unittest`)
-- เขียน/รันโปรแกรมบนเครื่องด้วย VS Code หรือ Editor ที่ถนัด; ใช้ **Git CLI** สำหรับ Version Control และ **GitHub Browser** สำหรับ Issues, PR, Review, Merge (**ไม่ใช้ GitHub Desktop**)
-- CLI Menu; **ไม่สร้าง GUI ใน First Version**
-- Graph Class แบบเล็ก + Adjacency List + Edge List; Vertex IDs `0..N-1`; Weight เป็น signed integer รวม 0 และค่าติดลบ
-- รองรับ Disconnected Graph; Prim/Kruskal คืน **MSF** หากไม่มี MST ของกราฟทั้งหมด พร้อมระบุสถานะให้ชัด
-- DFS/BFS เรียงเพื่อนบ้านจาก Vertex ID น้อยไปมาก; DFS ใช้ Explicit Stack Frames; ผลลัพธ์มีลำดับแน่นอน
-- Dijkstra ปฏิเสธ **กราฟใดก็ตามที่มี Negative Edge** และแจ้ง Error; DFS/BFS/Prim/Kruskal ทำงานกับน้ำหนักติดลบได้
-- ผลลัพธ์ของ Algorithm เป็นข้อมูล (Dictionary) ไม่ `print()` ภายใน; CLI เป็นผู้แสดงผล
-- Deterministic tie-breaking แต่การทดสอบตรวจ **คุณสมบัติของคำตอบ** ด้วย ไม่ยึด Edge/Path รูปแบบเดียวในกรณีที่มีหลายคำตอบถูกต้อง
+โจทย์กำหนด Source Code และ dependency list, README, ชุดข้อมูลทดสอบ, PDF Report ไม่เกิน 10 หน้าไม่รวมภาคผนวก, Contribution Log และ ZIP หนึ่งชุดต่อกลุ่ม พร้อมอ้างอิงและเปิดเผยการใช้ AI ตามจริง ติดตามกำหนดการและงานส่งใน [Implementation Status](IMPLEMENTATION_TASKS.md)
 
-> **การรอคำยืนยันจากอาจารย์ (ไม่ใช่ blocker):** รูปแบบการให้คะแนน MSF กรณีกราฟไม่เชื่อมต่อ และวันส่ง/ช่องทางส่ง หากอาจารย์กำหนดขอบเขตน้ำหนัก/ID ต่างออกไป ให้ปรับเอกสารก่อนแก้โค้ด
+### Team Design Decisions
+
+- ใช้ Python 3.13 กับ Standard Library และกำหนด Vertex ID เป็น `0..N-1` กับน้ำหนักจำนวนเต็มมีเครื่องหมาย
+- ใช้ adjacency list และ canonical edge list ร่วมกัน ให้ algorithms รับ `Graph` แล้วคืน dictionaries เพื่อแยกการคำนวณจาก UI
+- รองรับกราฟไม่เชื่อมต่อด้วย MSF ใน Prim/Kruskal ทีมยังไม่มีข้อกำหนดเพิ่มเติมจากอาจารย์เรื่อง MSF
+- CLI เป็นส่วนส่งมอบแรก ทีมอนุมัติ Tkinter GUI เป็น optional extension ภายหลังใน [PR #9](https://github.com/souruuu/CSS113-Graph-Project/pull/9) แล้วปรับเป็น Modern Graph Explorer ใน [PR #10](https://github.com/souruuu/CSS113-Graph-Project/pull/10)
+- CLI และ GUI ใช้ loader, algorithms ทั้งห้า และ `format_result()` ชุดเดียวกัน
 
 ## 2. Input Contract และ Graph Validation
 
@@ -69,7 +55,7 @@ uM vM wM
 
 ### 2.2 Data Model
 
-แนวคิดโครงสร้าง (`pseudo Python`, ไม่ใช่ source code):
+ฟิลด์หลักของ `Graph`
 
 ```python
 class Graph:
@@ -81,11 +67,10 @@ class Graph:
 - `adjacency` เก็บ Edge สองทิศทางเพื่อเดินกราฟ แต่ `edges` เก็บเพียง **หนึ่งครั้ง** ต่อคู่จุดยอด
 - ปรับ `(u, v, w)` ให้ `u < v` ก่อนจัดเก็บใน `edges`
 - เรียง `adjacency[u]` ตาม `neighbor vertex ID` จากน้อยไปมากเพื่อให้ DFS/BFS deterministic
-- อนุญาตให้ `Graph` มี helper read-only เช่น `has_negative_edge` แต่ห้ามแยกข้อมูลจนเกิดหลายแหล่งความจริง
 - `build_graph(n, edges)` และ `load_graph(path)` ต้องใช้ validation rules เดียวกัน
 - **เจ้าของ Graph/Core:** คนที่ 1; เปลี่ยนรูปแบบข้อมูลหลังเริ่มงานต้องแจ้งเบสและคิวก่อน
 
-## 3. Function Contracts (ตกลงก่อนเปิด Feature Branch)
+## 3. Shared Function Contracts
 
 ทุกฟังก์ชัน Algorithm **ไม่รับ input จากคีย์บอร์ด**, **ไม่ print**, **ไม่แก้ Graph ที่รับมา**; คืนข้อมูลที่มีชื่อฟิลด์แน่นอน
 
@@ -95,7 +80,7 @@ class Graph:
 | `load_graph(path)` | path to `.txt` | `Graph` |
 | `dfs(graph, start)` | `Graph`, `int` | `{"visit_order": list[int], "tree_edges": list[tuple[int,int]]}` |
 | `bfs(graph, start)` | `Graph`, `int` | รูปแบบเดียวกับ `dfs` |
-| `dijkstra(graph, source, destination)` | `Graph`, `int`, `int` | `{"status": "success"|"unreachable", "path": list[int], "total_weight": int|None}` |
+| `dijkstra(graph, source, destination)` | `Graph`, `int`, `int` | `{"status": "success"\|"unreachable", "path": list[int], "total_weight": int\|None}` |
 | `prim(graph, start)` | `Graph`, `int` | `MSTResult` ตามด้านล่าง |
 | `kruskal(graph)` | `Graph` | `MSTResult` ตามด้านล่าง |
 
@@ -119,9 +104,8 @@ class Graph:
 - Prim/Kruskal: ถ้ากราฟเชื่อมต่อ `component_count=1`, `status="mst"`; ไม่เชื่อมต่อ `component_count>1`, `status="msf"`; ต้องไม่แสดง MSF ว่าเป็น MST
 - `components` ต้องรวม **isolated vertices**; `N=1, M=0` เป็น MST ที่มี Edge 0 เส้น, Total Weight 0
 - Invalid start/source/destination → `ValueError` (ไม่คืนค่า `unreachable` เพราะเป็น parameter error)
-- Input File / Graph Parse Error → `ValueError` แบบอ่านข้อความได้ หรือ `GraphInputError(ValueError)` หากทีมใช้ subclass เดียวกัน; CLI ต้องจับและแสดงผลอย่างเหมาะสม
+- Input File / Graph Parse Error → `ValueError` แบบอ่านข้อความได้ หรือ `GraphInputError(ValueError)` หากทีมใช้ subclass เดียวกัน; CLI และ GUI จับและแสดงข้อผิดพลาด โดย baseline นี้ใช้ `ValueError` สำหรับ file/parse errors
 
-**หมายเหตุ:** รูปแบบข้อมูลข้างต้นเป็น **design contract** ไม่ใช่ implementation; ไม่จำเป็นต้องสร้าง dataclass/Result class เพิ่ม เว้นแต่มีเหตุผลและทีมอนุมัติ
 
 ## 4. Determinism / Tie-breaking
 
@@ -147,82 +131,64 @@ class Graph:
 | Invalid Vertex ID | `ValueError` | `ValueError` | `ValueError` สำหรับ Prim start (Kruskal ไม่มี start) |
 | Invalid Input File | Loader ปฏิเสธก่อนเรียก Algorithm | เช่นเดียวกัน | เช่นเดียวกัน |
 
-## 6. CLI / Output / Error Handling
+## 6. CLI, GUI และ Shared Formatter
 
-**First Version:** Interactive CLI ที่โหลดไฟล์ 1 ครั้ง แล้ววนเมนูได้หลาย Algorithm:
-
-```text
-python -m src.main test_data/sample.txt
-
-1. DFS
-2. BFS
-3. Dijkstra
-4. Prim
-5. Kruskal
-0. Exit
+```mermaid
+flowchart LR
+    CLI["CLI: src/main.py"] --> Loader["File input: src/graph.py"]
+    GUI["GUI controller: src/gui.py"] --> Loader
+    Loader --> Model["Graph: adjacency and edges"]
+    CLI --> Algorithms["DFS, BFS, Dijkstra, Prim, Kruskal"]
+    GUI --> Algorithms
+    Model --> Algorithms
+    Algorithms --> Results["Result dictionaries"]
+    Results --> Formatter["Shared formatter: src/display.py"]
+    Formatter --> Terminal["CLI output"]
+    Formatter --> Raw["GUI raw output"]
+    Results --> View["GUI summary and retained canvas"]
+    View --> Layout["gui_layout.py"]
+    View --> Raster["gui_raster.py"]
 ```
 
-- CLI รับ Start Vertex สำหรับ DFS/BFS/Prim; Source + Destination สำหรับ Dijkstra; Kruskal ไม่ถาม Start
-- CLI แสดง algorithm name, arguments และข้อมูลผลลัพธ์ครบตามโจทย์; คิวเป็นเจ้าของการจัดรูปแบบ Output
-- โหลดไฟล์ผิด: แจ้งสาเหตุและจบโปรแกรมด้วย non-zero exit code; กรอกเมนู/Vertex ผิด: แจ้งเหตุผลแล้วกลับไปให้เลือกใหม่ ไม่ทำให้โปรแกรม crash
-- Dijkstra บน Negative Graph: แจ้ง `Dijkstra cannot process negative edge weights.` และให้เลือก Algorithm อื่นได้
-- MST: แสดง Edges + Total Weight; MSF: เพิ่ม `Graph is disconnected; MST does not exist`, Component Count และรวม isolated vertices
-- No Path: แสดง `No path found` ไม่พิมพ์ Weight เป็นค่าที่ทำให้เข้าใจว่าเป็น 0
-- ไม่ต้องทำ GUI, Graph Visualization, Export หรือการคำนวณด้วยไลบรารี Graph สำเร็จรูป
+`src/main.py` โหลดกราฟหนึ่งครั้งแล้ววนเมนู รับ start สำหรับ DFS/BFS/Prim และ source/destination สำหรับ Dijkstra ส่วน Kruskal ใช้กราฟที่โหลดไว้และไม่ต้องระบุจุดเริ่มต้น `format_result(algorithm, arguments, result)` คืนข้อความให้ทั้งสอง entrypoints กรณี CLI เปิดไฟล์ไม่ได้จะเขียน error ไปที่ stderr และคืน exit `1` ส่วน input หรือ algorithm errors แจ้งสาเหตุแล้วกลับเมนู การเลือก `0` หรือ EOF ออกจาก session ด้วย exit `0`
 
-## 7. Module Boundaries และ Ownership
+| GUI module | ความรับผิดชอบ |
+|---|---|
+| [`src/gui.py`](../src/gui.py) | Application state, controls, file selection, argument validation, algorithm dispatch, Fit, structured summary, raw output, clipboard และ animation lifecycle |
+| [`src/gui_view.py`](../src/gui_view.py) | Tkinter/ttk widgets, retained Canvas items, hit testing, resize scheduling, image cache และ resource cleanup |
+| [`src/gui_layout.py`](../src/gui_layout.py) | Deterministic component layout, circular ordering และการวาง weight labels โดยให้ priority กับเส้นที่เลือก |
+| [`src/gui_raster.py`](../src/gui_raster.py) | Bounded raster tiles, fractional coverage, PNG encoding และ dense-edge backdrop ภายใต้ pixel budget |
 
-```text
-CSS113-Graph-Project/
-├── README.md                   # initial scaffold; update before release
-├── docs/
-│   ├── TECHNICAL_DESIGN.md     # this contract
-│   ├── TEST_PLAN.md            # cases, expected results, evidence
-│   └── IMPLEMENTATION_TASKS.md # owners, sequencing, DoD
-├── src/
-│   ├── __init__.py
-│   ├── graph.py                # คนที่ 1: Graph + validation + loader
-│   ├── traversal.py            # คนที่ 1: DFS/BFS
-│   ├── prim.py                 # เบส
-│   ├── kruskal.py              # เบส
-│   ├── dsu.py                  # เบส
-│   ├── dijkstra.py             # คิว
-│   ├── display.py              # คิว
-│   └── main.py                 # คิว: CLI/menu
-├── tests/                      # each owner writes algorithm tests; คิว coordinates integration
-└── test_data/                  # text fixtures
-```
+GUI คงกราฟและผลเดิมเมื่อเปิดไฟล์ใหม่ไม่สำเร็จ การแก้ argument ที่เกี่ยวข้องหรือสลับ algorithm ล้างผลและ highlight ที่หมดอายุ ส่วน Reset highlight ล้างการเน้นกราฟและเก็บผลข้อความไว้ `GraphWindow` แปลงผล algorithms เป็นลำดับสำหรับ renderer โดย MST/MSF animation เล่นตามรายการ `edges` ที่จัดเรียงใน result dictionary จึงเป็น **Result Visualization** และไม่ได้บันทึก trace ของ heap หรือ DSU ขณะคำนวณ
 
-- Python Module Imports แนะนำ `from src.graph import ...` และรันจาก **root ของ Repository** ด้วย `python -m src.main ...`
-- Test command เมื่อมี test code แล้ว: `python -m unittest discover -s tests -v`
-- การเปลี่ยนสัญญา `Graph`, Function Return หรือ Error Behavior ต้องแจ้งทีมและแก้เอกสารก่อน Merge PR ที่กระทบหลายคน
+## 7. Time และ Space Complexity
 
-## 8. Testing / Quality Gates
+ให้ `V` เป็นจำนวนจุดยอด `E` เป็นจำนวนเส้นเชื่อม `C` เป็นจำนวน components และ `d(v)` เป็น degree ของจุดยอด `v` ตารางนับ operation ของข้อมูลขนาดปกติ ใช้ expected O(1) สำหรับ `set`/`dict` และนับพื้นที่เพิ่มเติมรวมผลลัพธ์โดยไม่นับ `Graph` ที่รับมา
 
-- มี Test Cases อย่างน้อย **7** ตาม PDF; ทีมเสนอ **12+** โดยทดสอบ positive, negative, disconnected, zero-weight, ties, isolated, invalid input และ CLI integration
-- แต่ละกรณีเก็บ `Test ID`, `Input File`, `Algorithm`, `Arguments`, `Expected`, `Actual`, `PASS/FAIL`, `Tester`
-- เจ้าของแต่ละ Algorithm ต้องเขียน Unit Tests ในส่วนตนเอง; คิวประสาน Integration แต่ทุกคนช่วยตรวจ
-- Gate ก่อน Merge: tests ที่เกี่ยวข้องผ่าน, ไม่เกิด regression, PR มี Summary/How tested/Reviewer, มี peer review อย่างน้อยหนึ่งคน
-- ผลลัพธ์ที่ยังไม่ได้รันทดสอบจริงต้องระบุ **Not run** ห้ามเขียนว่า PASS ล่วงหน้า
-- MST/MSF checks: ไม่มี Cycle; ครอบคลุม Vertex ทุก Component; จำนวน Selected Edges = `N - component_count`; น้ำหนักเท่าผลรวม Edges และเท่าค่าต่ำสุดที่ตรวจสอบไว้
-- Dijkstra checks: Path ต่อกันด้วย Edge จริง, Total Weight ตรงผลรวม, เป็นน้ำหนักที่น้อยที่สุด; ตรวจ `unreachable` และ `ValueError` แยกกัน
-- DFS/BFS checks: Visit Order ไม่ซ้ำ, Tree Edges จำนวน `visited_vertices - 1` สำหรับ Component จาก Start, Edge จริงและเชื่อมในต้นไม้ค้นหา
+| ส่วน | Time bound จาก implementation | พื้นที่เพิ่มเติมและเหตุผล |
+|---|---|---|
+| `build_graph()` / `load_graph()` | O(V + E + Σ d(v) log(d(v) + 1)) สำหรับการสร้างกราฟและเรียง adjacency รวมถึงเวลาอ่าน/แปลงข้อความสำหรับ loader | O(V + E) สำหรับกราฟและ validation state โดย loader เก็บ records ก่อนส่งให้ builder |
+| DFS / BFS | O(Vᵣ + Eᵣ) สำหรับ component ที่เข้าถึงจาก `start` | O(Vᵣ) สำหรับ visited, explicit stack frames หรือ `deque` และ search tree |
+| Dijkstra | O(V + E log(E + 2)) กรณีทั่วไปจากการตรวจ negative edges ทั้งกราฟ สร้าง arrays และ push/skip stale heap entries | O(V + E) สำหรับ distance, predecessor, path และ heap |
+| Prim | O(V log(V + 1) + E log(E + 2) + VC) เป็นขอบเขตบนสำหรับ heap, การเรียงผล และการสแกนหา component ใหม่ | O(V + E) สำหรับ heap, visited และ forest output การเริ่มค้นจาก vertex 0 ใหม่ระหว่าง components ทำให้ต้นทุนสแกนแตะ O(V²) เมื่อมี isolated vertices จำนวนมาก |
+| Kruskal / DSU | O(E log(E + 2) + (V + E) α(V)) จากการเรียง edges และ DSU operations แบบ amortized โดย component lists ถูกสร้างตาม Vertex ID และเรียงตามสมาชิกตัวแรกที่อยู่ในลำดับแล้ว | O(V + E) สำหรับ DSU, สำเนา edges ที่เรียงแล้ว และผล forest |
 
-## 9. Git / Collaboration
+`Vᵣ`, `Eᵣ` คือขนาดของ component ที่เข้าถึง และ `α` คือ inverse Ackermann function สำหรับ path compression กับ union by size ค่าใช้จ่าย GUI เพิ่มตาม geometry, จำนวน canvas items และขนาด raster ภายใต้ budget จึงวัดแยกจาก algorithm runtime
 
-- Code editor/runtime **บนเครื่อง**; Git ผ่าน Terminal (`git switch`, `git add`, `git commit`, `git push`); GitHub **Browser** สำหรับ Issue/PR/Review/Merge; **ไม่ใช้ GitHub Desktop**
-- Branch ใหม่จาก `main` ล่าสุด **ตามงานย่อย**, เช่น `feature/graph-loader`, `feature/dfs-bfs`, `feature/prim`, `feature/kruskal-dsu`, `feature/dijkstra`, `feature/cli`
-- ห้าม push ตรงเข้า `main` ตามกติกาทีม; ขอ Review 1 คนก่อน Merge; ใช้แต่ละบัญชี GitHub ของตนเอง
-- คนที่ 1 ดูแล Graph Contract; เบสดูแล MST; คิวดูแล Dijkstra และ CLI; ทุกคน Review, Test, Document ร่วมกัน
+## 8. Module Ownership และ Test Coverage
 
-## 10. รายงาน / การใช้ AI / สิ่งที่ยังไม่ได้ทำ
+- Member 1 ดูแล [`graph.py`](../src/graph.py), [`traversal.py`](../src/traversal.py) และ GUI Findings/Redesign
+- เบสดูแล [`prim.py`](../src/prim.py), [`kruskal.py`](../src/kruskal.py) และ [`dsu.py`](../src/dsu.py)
+- คิวดูแล [`dijkstra.py`](../src/dijkstra.py), [`main.py`](../src/main.py), [`display.py`](../src/display.py), Integration และ Original GUI
+- [`tests/`](../tests/) และ [`test_data/`](../test_data/) ครอบคลุม TC01–TC16, GUI, geometry/raster และ environment behavior ดู [Test Plan](TEST_PLAN.md), [Test Results](TEST_RESULTS.md) และ [Contribution Log](CONTRIBUTION_LOG.md)
 
-- รายงาน PDF **ไม่เกิน 10 หน้า ไม่รวมภาคผนวก** และต้องมี Design, Data Structure, Algorithm, Test Results, Limitations, References
-- README ต้องมี Python version, setup/run/test commands, Input Format และตัวอย่างที่ทำตามได้ (ปรับจาก scaffold หลังเขียนโค้ด)
-- Contribution Log ต้องมีชื่อ รหัส หน้าที่ และหลักฐาน เช่น Commit/PR/Work Log
-- ระบุ AI tools และลักษณะการใช้ตามจริง; ห้ามกล่าวอ้างว่าทีมเขียน/รันทดสอบสิ่งที่ยังไม่ได้ทำ
-- ยังไม่รวม Source Code Implementation, Unit Tests หรือผลรันทดสอบใด ๆ ในชุดเอกสารนี้
+## 9. Change Control
 
-## 11. Change Control
+การเปลี่ยน `Graph`, API signatures, result fields, error behavior หรือ deterministic ordering ต้องตกลงกับทีมและปรับเอกสารผ่าน PR สำหรับงานส่งให้เก็บหลักฐานที่มี baseline, environment, expected/actual และผลรันจริง รายการ review และ workflow exceptions บันทึกใน [Contribution Log](CONTRIBUTION_LOG.md)
 
-เอกสารนี้เป็น **baseline ที่ทีมยอมรับ** สำหรับเริ่มพัฒนา หากพบว่าข้อกำหนดอาจารย์ขัดกับสมมติฐาน หรือพบปัญหาจริง ให้เปิด Issue อธิบายเหตุผล ทางเลือก และผลกระทบ แล้ว Update เอกสารพร้อม PR ก่อนเปลี่ยน Public Contract
+## 10. Known Limitations
+
+- Dense-edge cache เพิ่ม initial rendering cost หลักฐาน resize เดิมของกราฟ 50 vertices / 400 edges อยู่ในเป้า ≤150 ms จำนวน 3/5 ครั้ง สูงสุด 237.901 ms Owner รับข้อจำกัดนี้ไว้แล้ว [PR #10 — Risk](https://github.com/souruuu/CSS113-Graph-Project/pull/10)
+- Dense graph อาจมี native aliasing และซ่อน weight labels บางส่วน Inspector อ่านค่า edge ที่ซ่อนได้ ใช้ scroll หรือ Fit-to-view เมื่อต้องการพื้นที่เพิ่มบนหน้าต่างขนาดเล็กหรือกราฟหนาแน่น
+- Native Visual Acceptance ใช้ Windows ส่วนผล Linux ที่รายงานใช้ Xvfb ตามรายละเอียดใน [Test Results](TEST_RESULTS.md#reported-pre-merge-linux-verification)
+- การแปลงน้ำหนักจำนวนเต็มที่มีจำนวนหลักสูงมากเป็นข้อความอาจชน Python integer-to-string limit CLI และ GUI แสดง error และรองรับการรันต่อ [Python 3.13 — Integer string conversion](https://docs.python.org/3.13/library/stdtypes.html#integer-string-conversion-length-limitation)

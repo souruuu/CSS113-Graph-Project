@@ -1,18 +1,17 @@
 # CSS113 Graph Project — Test Plan
 
-> **Status:** Test design only. **ยังไม่ได้รัน Algorithm/Test Suite**; อย่ากรอก PASS จนกว่าจะมีผลทดสอบจริง  
-> **Teacher minimum:** อย่างน้อย 7 Test Cases โดยระบุ Input และ Algorithm ที่ทดสอบ; ทีมเสนอ 16 กรณีเพื่อครอบคลุมกรณีพิเศษที่ตกลงแล้ว
+แผนนี้กำหนดวิธีตรวจและ Expected Behavior ของ Core, CLI และ GUI โจทย์กำหนดอย่างน้อย 7 กรณี โครงการใช้ TC01–TC16 ตามข้อตกลงของทีม ผลที่รันจริงอยู่ใน [Test Results](TEST_RESULTS.md)
 
 ## 1. Test Strategy
 
 - **Unit Tests:** เจ้าของ Algorithm รับผิดชอบ; ตรวจ output contract และ exception
 - **Input Tests:** คนที่ 1 รับผิดชอบ Graph Loader และ Validation
-- **Integration Tests:** คิวประสาน ทุกคนช่วยรัน/ตรวจ; ทดสอบการเรียก Algorithm ผ่าน CLI
+- **Integration Tests:** คิวประสาน ทุกคนช่วยรัน/ตรวจ; ทดสอบการเรียก Algorithm ผ่าน CLI และ GUI
 - **Cross-check:** เบสเทียบ Prim/Kruskal บนกราฟเดียวกัน; คิวตรวจ Dijkstra กับ expected distance ที่ตรวจด้วยมือ
 - **Evidence:** เก็บ `Input`, `Algorithm`, `Arguments`, `Expected`, `Actual`, `PASS/FAIL`, `Tester`, `Date` และไฟล์/ภาพถ่ายผลที่จำเป็น
 - **Acceptance:** คำตอบถูกต้องตามคุณสมบัติ ไม่บังคับรูปแบบ Path/MST เพียงแบบเดียวเมื่อหลายคำตอบถูกต้อง
 
-## 2. Test Cases ที่ต้องทำ
+## 2. Assignment Acceptance Cases
 
 | ID | Input | Algorithm / Arguments | Expected outcome | Owner |
 |---|---|---|---|---|
@@ -31,7 +30,7 @@
 | TC13 | `zero_weight.txt` | Dijkstra source=0 dest=2; Prim/Kruskal | Dijkstra Weight=0, Path `[0,1,2]`; MST Weight=0 | คิว+เบส |
 | TC14 | `single_vertex.txt` | All 5 (start/source/dest=0) | DFS/BFS Visit `[0]`, Tree Edges `[]`; Dijkstra `[0]` / 0; MST empty / 0 / one component | ทุกคน |
 | TC15 | `invalid_vertex.txt`, `invalid_edge_count.txt` | Graph Loader | ปฏิเสธ Input ด้วย Error | คุณ |
-| TC16 | `sample.txt` | CLI interactive: all 5 | เลือก/รัน/แสดงผลครบ; ย้อนกลับเมนูได้; Exit ได้ | คิว+ทุกคน |
+| TC16 | `sample.txt` | CLI interactive: all 5 | เลือก รัน และแสดงผลครบ กลับเมนูและ Exit ได้ และโหลดไฟล์ครั้งเดียวต่อ session | คิว+ทุกคน |
 
 > **TC07 Calculation:** Component `{0,1,2}`: weights 2 + 1 = 3; `{3,4}`: weight 3; `{5}` isolated; **Forest Total = 6**, Component Count = 3, Edge Count = 6 - 3 = 3.
 >
@@ -39,7 +38,7 @@
 
 ## 3. Input Files
 
-Fixture files exist in `test_data/`:
+ไฟล์ทดสอบอยู่ใน [`test_data/`](../test_data/)
 
 | Filename | Scope |
 |---|---|
@@ -79,22 +78,35 @@ Fixture files exist in `test_data/`:
 - บนกราฟเดียวกัน Prim และ Kruskal ต้องมี minimum total เท่ากัน
 - `status=mst` iff `component_count=1`; ไม่เช่นนั้น `status=msf`
 
-## 5. Test Execution และ Evidence
+## 5. GUI และ Runtime Coverage
+
+| ชุดตรวจ | Expected behavior |
+|---|---|
+| GUI Functional | Startup, default/explicit graph, เปลี่ยน algorithm แล้วปรับช่อง arguments, Prim start, Raw output, Copy, Fit และ Inspector |
+| GUI Integration | 5 algorithms × 6 valid fixtures เทียบ Graph/arguments, result dictionary, summary, formatter, vertices/edges บน Canvas และ non-mutation |
+| Input และ recovery | ไฟล์ผิดยังคงกราฟเดิม, invalid parameter แสดง inline error, negative Dijkstra ปฏิเสธแล้วสลับ algorithm ได้, edit/switch/reset จัดการ stale output และ highlight |
+| Interaction/Lifecycle | Repeat, resize, hit testing และ keyboard inspection รวม hidden weight, animation completion/cancellation และปิดหน้าต่างโดยไม่มี pending callbacks หรือ callback errors |
+| Geometry/Raster | Deterministic layout, circular ordering, component separation, distinct positions, label placement และ selected-label priority, fractional coverage และ dense backdrop budget |
+| Environment | เปิดได้บน desktop ที่มี Tk, GUI tests ที่ต้องใช้ dependency/display skip ตามสาเหตุเมื่อจำลองว่าขาดส่วนประกอบ Unexpected import/Tcl errors ยังแสดงเป็น error และ Core/CLI กับ Geometry/Raster รันได้ |
+| Entrypoints และ Visual Acceptance | เปิด GUI ทั้ง default และ explicit file ปิดตามปกติ ตรวจภาพจากหน้าต่างจริงในสถานะ normal, error, compact และ dense บันทึกผู้ตรวจรับและ commit สำหรับ visual acceptance |
+| CLI subprocess | รันทั้งห้า algorithms, ตรวจ load-once, invalid menu/argument/file, negative/unreachable/MSF, EOF และ oversized integer recovery พร้อม exit codes |
 
 ```bash
-# เมื่อมี Source และ Unit Tests แล้ว (รันที่ Repository root)
-python -m unittest discover -s tests -v
-
-# เมื่อมี CLI แล้ว
+python -E -s -B -X utf8 -m unittest discover -s tests -v
+python -E -s -B -X utf8 -m unittest discover -s tests -p "test_gui.py" -v
+python -E -s -B -X utf8 -m unittest discover -s tests -p "test_gui_layout.py" -v
 python -m src.main test_data/sample.txt
+python -m src.gui test_data/sample.txt
 ```
 
-ตารางรายงานผลหลังรันจริง (ตัวอย่าง Template):
+บันทึก commit, OS, Python/Tk, command, exit code และเหตุผลของ skips ชุด focused tests เป็นส่วนหนึ่งของ full discovery ส่วน acceptance และ integration เป็นการตรวจพฤติกรรมเพิ่มเติม ดูผลที่รันแล้วใน [Test Results](TEST_RESULTS.md)
 
-| Test ID | Input | Algorithm | Expected | Actual | Result | Tester / Date |
-|---|---|---|---|---|---|---|
-| TC01 | sample.txt | DFS(0) | Visit & Tree Edges ตาม TC01 | **Not run** | **Not run** | — |
-| TC05 | sample.txt | Prim(0) | Weight=8 | **Not run** | **Not run** | — |
-| TC09 | sample.txt | Dijkstra(0,4) | Weight=6 | **Not run** | **Not run** | — |
+## 6. Verification Before Delivery
 
-**หมายเหตุ:** การทดสอบที่สำเร็จจะต้องมีหลักฐานจากโปรแกรมจริง ไม่ถือว่า Fixture ถูกต้องเท่ากับ Algorithm ทำงานผ่าน
+| งาน | เกณฑ์ตรวจ |
+|---|---|
+| Independent Member-Machine | สมาชิกอีกคนทำตาม README จากสำเนาใหม่ บันทึก commit, OS, Python/Tk, ผล discovery, CLI และ GUI smoke พร้อม skips หรือข้อจำกัด |
+| Release Candidate | ตรวจ SHA ของ source ที่รวมเอกสารแล้ว เทียบ protected files กับ baseline ตรวจ commands, unit tests และ CLI/GUI smoke จาก candidate |
+| Clean Extraction / Submission ZIP | แตก ZIP ในโฟลเดอร์ใหม่ ตรวจชื่อและองค์ประกอบตามโจทย์ รันตาม README จาก root ที่แตกออกมา และบันทึก hash ของ ZIP ที่ตรวจ |
+
+สถานะของขั้นตอนก่อนส่งอยู่ใน [Implementation Status](IMPLEMENTATION_TASKS.md) การรันบนเครื่องสมาชิกอีกคนเลื่อนไปตามการตัดสินใจของ Owner
