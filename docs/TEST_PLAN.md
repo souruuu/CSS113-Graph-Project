@@ -109,4 +109,4 @@ python -m src.gui test_data/sample.txt
 | Release Candidate | ตรวจ SHA ของ source ที่รวมเอกสารแล้ว เทียบ protected files กับ baseline ตรวจ commands, unit tests และ CLI/GUI smoke จาก candidate |
 | Clean Extraction / Submission ZIP | แตก ZIP ในโฟลเดอร์ใหม่ ตรวจชื่อและองค์ประกอบตามโจทย์ รันตาม README จาก root ที่แตกออกมา และบันทึก hash ของ ZIP ที่ตรวจ |
 
-สถานะของขั้นตอนก่อนส่งอยู่ใน [Implementation Status](IMPLEMENTATION_TASKS.md) การรันบนเครื่องสมาชิกอีกคนยังไม่ได้ดำเนินการ
+ดูสถานะการตรวจแต่ละขั้นตอนใน [Implementation Status](IMPLEMENTATION_TASKS.md)

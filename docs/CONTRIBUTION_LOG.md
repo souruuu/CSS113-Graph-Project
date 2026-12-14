@@ -10,8 +10,6 @@
 | เบส (Base) | `RUGUMI` | พัฒนา Prim, Kruskal และ DSU เขียน unit tests ของส่วนนี้และตรวจ PR ตามที่บันทึกไว้ด้านล่าง |
 | คิว (Q) | `acacex` | พัฒนา Dijkstra, CLI และตัวจัดรูปแบบผล เชื่อมอัลกอริทึมเข้ากับ CLI พัฒนา GUI รุ่นแรก เขียน unit tests และตรวจ PR ตามที่บันทึกไว้ด้านล่าง |
 
-การจับคู่ชื่อจริงของเบสและคิวยังรอการยืนยันสำหรับฉบับส่งงาน
-
 ## งานพัฒนา
 
 | วันที่ merge (เวลาไทย) | สมาชิกและงาน | ไฟล์ที่เกี่ยวข้อง | PR / Head / Merge | ขอบเขตการทดสอบ |
@@ -26,15 +24,16 @@
 | 2026-11-26 | คิว · GUI รุ่นแรก และเนส · แก้ปัญหาและเพิ่มเทสต์ | `src/gui.py`, `tests/test_gui.py` | [#9](https://github.com/souruuu/CSS113-Graph-Project/pull/9) · [`0335555`](https://github.com/souruuu/CSS113-Graph-Project/commit/03355551acc9281e2c5521b12e0297d1d3cc1579) · [`a6d3f60`](https://github.com/souruuu/CSS113-Graph-Project/commit/a6d3f606fbc0eef7058fd563191516b91ced2274) | คิวพัฒนา GUI รุ่นแรก เนสแก้ Prim start, hover และกรณี Tk/หน้าจอไม่พร้อม พร้อมเพิ่ม regression tests |
 | 2026-11-28 | เนส · GUI Redesign / Stabilization | `src/gui.py`, `src/gui_view.py`, `src/gui_layout.py`, `src/gui_raster.py`, `tests/test_gui.py`, `tests/test_gui_layout.py` | [#10](https://github.com/souruuu/CSS113-Graph-Project/pull/10) · [`2a51cc1`](https://github.com/souruuu/CSS113-Graph-Project/commit/2a51cc1ca0f81e0994dd2fc49fa74938965d30ba) · [`f87ea13`](https://github.com/souruuu/CSS113-Graph-Project/commit/f87ea137c2933f72536d58ea7ec5ad7dc3fa02fb) | GUI integration, geometry/raster, lifecycle และ GR-01 |
 
-หลังเนสตรวจ GUI ที่ [commit `f85c7cd`](https://github.com/souruuu/CSS113-Graph-Project/commit/f85c7cdd55bbde7b9fffc79a6d30b010b3af0b21) เพิ่มการแก้ GR-01 ที่ `2a51cc1` เพื่อให้เทสต์รองรับกรณีที่ Tkinter พร้อมใช้งานต่างกันในแต่ละระบบ.
+เนสปรับ `tests/test_gui.py` ใน commit `2a51cc1` ให้รองรับกรณีที่โหลด Tkinter ไม่ได้ (GR-01) หลังจากตรวจการแสดงผลของ [รุ่น `f85c7cd`](https://github.com/souruuu/CSS113-Graph-Project/commit/f85c7cdd55bbde7b9fffc79a6d30b010b3af0b21)
 
 ## งานออกแบบ การทดสอบระบบ และเอกสาร
 
 - เนสจัดทำเอกสารตั้งต้น ได้แก่ Technical Design, Test Plan, แผนงาน บันทึกผลงาน และชุดข้อมูลทดสอบ [PR #1](https://github.com/souruuu/CSS113-Graph-Project/pull/1) · [Commit `fbda182`](https://github.com/souruuu/CSS113-Graph-Project/commit/fbda1824a1fd533ce013215e575c32846e6f101e)
 - เนสทดสอบการทำงานร่วมกันของส่วนต่าง ๆ และตรวจสอบระบบรอบสุดท้ายโดยใช้ AI ช่วย ผลบน Windows หลัง merge PR #10 ได้แก่ Regression 128/128, Acceptance TC01–TC16 และการทดสอบ CLI/GUI พร้อมบันทึกคำสั่งและผลจริง [Test Results](TEST_RESULTS.md) · [หลักฐานการทดสอบ](TEST_RESULTS.md#post-merge-artifacts)
-- เนสจัดทำและแก้ไขเอกสารฉบับส่งมอบ 6 ไฟล์ ฉบับแรกอยู่ใน commit `64c5aa8` ส่วนฉบับแก้ไขรอตรวจใน PR เดิม ซึ่งยังเปิดอยู่ (Open) [Commit `64c5aa8`](https://github.com/souruuu/CSS113-Graph-Project/commit/64c5aa872fc41fd8317683bc133c53795f84a870) · [PR #11](https://github.com/souruuu/CSS113-Graph-Project/pull/11)
+- เนสจัดทำเอกสารทางเทคนิค 6 ไฟล์ใน commit `64c5aa8` และปรับรายละเอียดผลงานกับภาษาใน `d886ff0` รวมเข้า `main` เมื่อ 28 พฤศจิกายน 2569 ผ่าน [PR #11](https://github.com/souruuu/CSS113-Graph-Project/pull/11) (`ecd512e0`)
+- เนสปรับคำอธิบายการใช้ Codex ของสมาชิกทั้งสามใน `README.md` และ `docs/CONTRIBUTION_LOG.md` ที่ `e0e33b4` รวมเข้า `main` เมื่อ 14 ธันวาคม 2569 ผ่าน [PR #12](https://github.com/souruuu/CSS113-Graph-Project/pull/12) (`b76c74ca`)
 
-ผลที่กล่าวใน PR ของแต่ละฟีเจอร์เป็นรายงานของงานส่วนนั้น GitHub approval ยืนยันการอนุมัติของบัญชีผู้ตรวจ ส่วนผลรันระบบรวมอ้างอิงจากบันทึกการทดสอบของเนส
+ผลทดสอบใน PR แต่ละรายการครอบคลุมงานส่วนนั้น ส่วนผลการทดสอบระบบรวมอยู่ใน [Test Results](TEST_RESULTS.md)
 
 ## ประวัติการตรวจงาน
 
@@ -50,7 +49,7 @@
 | [#9](https://github.com/souruuu/CSS113-Graph-Project/pull/9) | `souruuu` (เนส) อนุมัติ | เนสตรวจหลังแก้ปัญหา GUI และเพิ่มเทสต์ |
 | [#10](https://github.com/souruuu/CSS113-Graph-Project/pull/10) | ไม่พบรายการ review บน GitHub | เนสตรวจรับการแสดงผล มีรายงานการตรวจทางเทคนิคและตรวจซ้ำโดยใช้ AI ช่วย |
 
-สำหรับ PR #2 คำอธิบายระบุให้เนสตรวจงานในฐานะเจ้าของงาน และไม่พบการอนุมัติจากสมาชิกคนอื่นบน GitHub ส่วน PR #9 เนสให้ approval หลังรับช่วงแก้ GUI โดยไม่มี human peer review จากสมาชิกคนอื่น สำหรับ PR #10 เนสตรวจรับการแสดงผลและเลือกข้าม human peer review การตรวจทางเทคนิคและการตรวจซ้ำด้วย AI บันทึกไว้ในรายงานการตรวจ PR
+เนสตรวจรับงานแก้ไข GUI ใน PR #9 และการปรับเอกสารใน PR #12 ด้วยตนเอง ดูรายการตรวจงานเพิ่มเติมใน [ประวัติ Pull Request](https://github.com/souruuu/CSS113-Graph-Project/pulls?q=is%3Apr+is%3Amerged)
 
 ## AI Assistance
 

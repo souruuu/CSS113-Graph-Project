@@ -8,7 +8,7 @@
 
 เอกสาร `CSS113_Graph_Project.pdf` กำหนดงานกลุ่ม 3 คน 15 คะแนน (15% ของรายวิชา) โปรแกรมอ่าน weighted undirected graph จากไฟล์ข้อความและปฏิเสธ self-loop และ duplicate undirected edge ทีมพัฒนา DFS, BFS, Dijkstra, Prim และ Kruskal โดยใช้โครงสร้างข้อมูลมาตรฐานได้ ส่วน logic ของอัลกอริทึมอยู่ในโค้ดของโครงการ
 
-ผู้ใช้เลือกอัลกอริทึมและระบุจุดยอดผ่านเมนูหรือ command-line arguments ได้ GUI เป็นทางเลือก DFS/BFS แสดงชื่ออัลกอริทึม visit order และ search-tree edges, Dijkstra แสดง path และน้ำหนักต่ำสุด และ Prim/Kruskal แสดง MST edges กับ total weight โปรแกรมแยก Input, Processing และ Output และต้องมี test cases อย่างน้อย 7 กรณี
+โจทย์ให้เลือกอัลกอริทึมและระบุจุดยอดผ่านเมนูหรืออาร์กิวเมนต์คำสั่งได้ โปรแกรมนี้รับชื่อไฟล์ผ่านอาร์กิวเมนต์ของ CLI แล้วให้ผู้ใช้เลือกอัลกอริทึมและกรอกจุดยอดผ่านเมนู โดยมี GUI เป็นทางเลือก DFS/BFS แสดงชื่ออัลกอริทึม visit order และ search-tree edges, Dijkstra แสดง path และน้ำหนักต่ำสุด และ Prim/Kruskal แสดง MST edges กับ total weight โปรแกรมแยก Input, Processing และ Output และต้องมี test cases อย่างน้อย 7 กรณี
 
 โจทย์กำหนด Source Code และ dependency list, README, ชุดข้อมูลทดสอบ, PDF Report ไม่เกิน 10 หน้าไม่รวมภาคผนวก, Contribution Log และ ZIP หนึ่งชุดต่อกลุ่ม พร้อมอ้างอิงและเปิดเผยการใช้ AI ตามจริง ติดตามกำหนดการและงานส่งใน [Implementation Status](IMPLEMENTATION_TASKS.md)
 
@@ -16,7 +16,7 @@
 
 - ใช้ Python 3.13 กับ Standard Library และกำหนด Vertex ID เป็น `0..N-1` กับน้ำหนักจำนวนเต็มมีเครื่องหมาย
 - ใช้ adjacency list และ canonical edge list ร่วมกัน ให้ algorithms รับ `Graph` แล้วคืน dictionaries เพื่อแยกการคำนวณจาก UI
-- รองรับกราฟไม่เชื่อมต่อด้วย MSF ใน Prim/Kruskal ทีมยังไม่มีข้อกำหนดเพิ่มเติมจากอาจารย์เรื่อง MSF
+- เมื่อกราฟไม่เชื่อมต่อกัน ทีมกำหนดให้ Prim และ Kruskal คืน MSF ที่ครอบคลุมทุกคอมโพเนนต์ รวมถึงจุดยอดโดดเดี่ยว
 - CLI เป็นส่วนส่งมอบแรก ทีมอนุมัติ Tkinter GUI เป็น optional extension ภายหลังใน [PR #9](https://github.com/souruuu/CSS113-Graph-Project/pull/9) แล้วปรับเป็น Modern Graph Explorer ใน [PR #10](https://github.com/souruuu/CSS113-Graph-Project/pull/10)
 - CLI และ GUI ใช้ loader, algorithms ทั้งห้า และ `format_result()` ชุดเดียวกัน
 
@@ -188,7 +188,7 @@ GUI คงกราฟและผลเดิมเมื่อเปิดไ�
 
 ## 10. Known Limitations
 
-- Dense-edge cache เพิ่ม initial rendering cost หลักฐาน resize เดิมของกราฟ 50 vertices / 400 edges อยู่ในเป้า ≤150 ms จำนวน 3/5 ครั้ง สูงสุด 237.901 ms เนสรับข้อจำกัดนี้ระหว่างตรวจ GUI [PR #10 — Risk](https://github.com/souruuu/CSS113-Graph-Project/pull/10)
+- การสร้างแคชสำหรับกราฟหนาแน่นเพิ่มเวลาในการวาดครั้งแรก เมื่อทดสอบการปรับขนาดหน้าต่างด้วยกราฟ 50 จุดยอดและ 400 เส้นเชื่อม โปรแกรมใช้เวลาไม่เกิน 150 ms ตามเป้าหมาย 3 จาก 5 ครั้ง โดยใช้เวลาสูงสุด 237.901 ms [PR #10 — Risk](https://github.com/souruuu/CSS113-Graph-Project/pull/10)
 - Dense graph อาจมี native aliasing และซ่อน weight labels บางส่วน Inspector อ่านค่า edge ที่ซ่อนได้ ใช้ scroll หรือ Fit-to-view เมื่อต้องการพื้นที่เพิ่มบนหน้าต่างขนาดเล็กหรือกราฟหนาแน่น
 - Native Visual Acceptance ใช้ Windows ส่วนผล Linux ที่รายงานใช้ Xvfb ตามรายละเอียดใน [Test Results](TEST_RESULTS.md#reported-pre-merge-linux-verification)
 - การแปลงน้ำหนักจำนวนเต็มที่มีจำนวนหลักสูงมากเป็นข้อความอาจชน Python integer-to-string limit CLI และ GUI แสดง error และรองรับการรันต่อ [Python 3.13 — Integer string conversion](https://docs.python.org/3.13/library/stdtypes.html#integer-string-conversion-length-limitation)
