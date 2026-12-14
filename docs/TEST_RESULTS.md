@@ -12,7 +12,7 @@
 | Runtime | Windows 11 x64 build 26300, CPython 3.13.12, Tcl/Tk 8.6.12, fresh virtual environment และ native desktop display |
 | ที่มาของ source | ตรวจ Git blobs ของไฟล์ทั้งหมดใน archive ของ PR #10 ครบ 40/40 ไฟล์ เมื่อเทียบกับรุ่น GUI ที่เนสตรวจรับ (`f85c7cd`) ตรงกัน 39/40 ไฟล์ โดยต่างเฉพาะ `tests/test_gui.py` |
 
-รันจาก root ของ exact-commit clean copy ผ่าน interpreter ใน venv คำสั่งหลักและ entrypoints ที่ตรวจมีดังนี้
+รันคำสั่งจากโฟลเดอร์หลักของสำเนาโครงการที่ตรงกับ Commit ที่ทดสอบ โดยใช้ Python ใน virtual environment
 
 ```bash
 python -E -s -B -X utf8 -m unittest discover -s tests -v
@@ -21,7 +21,7 @@ python -E -s -B -m src.gui
 python -E -s -B -m src.gui test_data/sample.txt
 ```
 
-Exact argv, environment, exit codes และ timing ของ external probes อยู่ใน `execution-full-regression.json`, `gui-integration-execution.txt`, `interaction-lifecycle.txt` และ process transcripts ใน evidence bundle
+ทีมเก็บคำสั่งที่ใช้ สภาพแวดล้อม รหัสออกจากโปรแกรม และเวลาที่วัดได้ไว้ใน `execution-full-regression.json`, `gui-integration-execution.txt`, `interaction-lifecycle.txt` และบันทึกการรันโปรแกรมแต่ละครั้ง
 
 ### ขอบเขตไฟล์ที่ใช้ตรวจ Git blobs
 
@@ -49,7 +49,7 @@ Exact argv, environment, exit codes และ timing ของ external probes �
 | Real GUI Entrypoints | 2/2 · exit 0 |
 | Targeted Visual Smoke | ตรวจภาพจริง 4 สถานะ ได้แก่ normal, error, compact และ dense |
 
-จำนวน persistent automated tests คือ **128 methods** ซึ่งรวมสามกลุ่มในแถวแรก Acceptance IDs, subcases, scenario checks และ integration เป็นหน่วยนับของการตรวจแต่ละชุด
+ชุดทดสอบอัตโนมัติ **128 รายการ** ประกอบด้วยสามกลุ่มแรกในตาราง (81 + 38 + 9) ส่วนกรณีทดสอบตามเกณฑ์ กรณีย่อย และการทดสอบการทำงานร่วมกันนับแยกตามแต่ละชุด
 
 ## Regression รอบ 04.1 Final Technical Documentation
 
@@ -120,11 +120,11 @@ python -E -s -B -X utf8 -m unittest discover -s tests -v
 
 ## Pending Verification
 
-การทดสอบบนเครื่องสมาชิกอีกคนยังไม่ได้ดำเนินการ ส่วนการตรวจ Release Candidate และการแตกแล้วทดสอบ Submission ZIP อยู่ในขั้นตอนเตรียมส่ง [เกณฑ์ก่อนส่ง](TEST_PLAN.md#6-verification-before-delivery)
+ผลข้างต้นครอบคลุมรุ่นที่ทดสอบหลังรวม PR #10 การทดสอบบนเครื่องสมาชิกอีกคนและการตรวจชุดส่งงานหลังแตกไฟล์ ZIP ยังไม่มีผลบันทึกไว้ ดู [เกณฑ์ก่อนส่ง](TEST_PLAN.md#6-verification-before-delivery)
 
 ## Post-merge Artifacts
 
-ชุดหลักฐานภายนอก Repository ชื่อ `post-merge-gui-redesign-20261128` มาจากการตรวจระบบรอบสุดท้ายหลัง merge PR #10 ระบุไฟล์ด้วยชื่อในชุดหลักฐานและตรวจ SHA-256 ผ่าน `EVIDENCE_SHA256.txt` รายงานหลักคือ `FINAL_POST_MERGE_SYSTEM_VERIFICATION_REPORT.md` สำหรับ commit `f87ea137c2933f72536d58ea7ec5ad7dc3fa02fb`
+ทีมเก็บบันทึกผลการทดสอบฉบับเต็มไว้ภายนอก Repository ในชุด `post-merge-gui-redesign-20261128` ตารางด้านล่างระบุชื่อไฟล์ในชุดนี้ โดยมี `EVIDENCE_SHA256.txt` สำหรับตรวจสอบ SHA-256 และ `FINAL_POST_MERGE_SYSTEM_VERIFICATION_REPORT.md` เป็นรายงานผลของ commit `f87ea137c2933f72536d58ea7ec5ad7dc3fa02fb`
 
 | Key | Artifact | ใช้ยืนยัน |
 |---|---|---|

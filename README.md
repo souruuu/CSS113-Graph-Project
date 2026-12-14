@@ -4,14 +4,14 @@
 
 ## เริ่มใช้งาน
 
-ติดตั้ง Python **3.13** หากบัญชี GitHub มีสิทธิ์เข้าถึง Repository ให้ clone และเปิดโฟลเดอร์โครงการด้วยคำสั่งนี้
+ติดตั้ง Python **3.13** แล้วใช้คำสั่งต่อไปนี้เพื่อโคลน Repository สาธารณะและเปิดโฟลเดอร์โครงการ
 
 ```bash
 git clone https://github.com/souruuu/CSS113-Graph-Project.git
 cd CSS113-Graph-Project
 ```
 
-หากได้รับ ZIP จากทีม ให้แตกไฟล์แล้วเปิด Terminal ในโฟลเดอร์ที่มี `src/`, `tests/` และ `test_data/` จากนั้นตรวจเวอร์ชัน Python และลองรัน CLI
+หากใช้ไฟล์ ZIP ให้แตกไฟล์แล้วเปิด Terminal ในโฟลเดอร์ที่มี `src/`, `tests/` และ `test_data/` จากนั้นตรวจเวอร์ชัน Python และลองรัน CLI
 
 ```bash
 python --version
