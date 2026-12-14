@@ -82,4 +82,4 @@ python -B -m unittest discover -s tests -v
 
 ข้อกำหนดอ้างอิง `CSS113_Graph_Project.pdf` เอกสารโจทย์สองหน้าของรายวิชา ส่วนเอกสาร Python ใช้ประกอบคำอธิบายเครื่องมือมาตรฐานใน Repository นี้ [Heap queue](https://docs.python.org/3.13/library/heapq.html) · [Deque](https://docs.python.org/3.13/library/collections.html#collections.deque) · [Tkinter](https://docs.python.org/3.13/library/tkinter.html)
 
-เนสใช้ ChatGPT และ Codex ช่วยวางแผน ออกแบบ เขียนและตรวจโค้ด แก้ปัญหา ทดสอบระบบ และจัดทำเอกสาร [AI Assistance](docs/CONTRIBUTION_LOG.md#ai-assistance)
+สมาชิกทั้งสามคนใช้ Codex ช่วยพัฒนาและปรับปรุงโค้ด แก้ไขข้อผิดพลาด และจัดทำชุดทดสอบ ดูรายละเอียดเพิ่มเติมที่ [AI Assistance](docs/CONTRIBUTION_LOG.md#ai-assistance)
